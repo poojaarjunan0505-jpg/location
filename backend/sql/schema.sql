@@ -141,3 +141,30 @@ INSERT IGNORE INTO latest_positions (vehicle_id, latitude, longitude, heading, s
   (3, 13.0580000, 80.2640000, 0, 0, 0.0, 0.000, 86, 4, 10, 0, 0, 'stopped', 'Mount Road, Anna Salai, Chennai'),
   (4, 12.9249000, 80.1000000, 180, 0, 46.2, 3.850, 64, 3, 14, 1, 1, 'idle', 'GST Road, Tambaram, Chennai'),
   (5, 13.0680000, 80.1710000, 120, 0, 23.1, 0.480, 44, 3, 10, 1, 0, 'idle', 'Bypass Road, Maduravoyal, Chennai');
+
+-- Seed initial geofences, alerts, support tickets, and sample GPS history
+INSERT IGNORE INTO geofences (id, owner_id, name, latitude, longitude, radius_meters, notify_enter, notify_exit, active) VALUES
+  (1, 1, 'Chennai Central Depot', 13.0620000, 80.2190000, 1500, 1, 1, 1),
+  (2, 1, 'Oragadam Industrial Hub', 12.8380000, 79.9690000, 2500, 1, 1, 1),
+  (3, 1, 'Sriperumbudur Highway Check', 12.9780000, 79.9610000, 1800, 1, 1, 1);
+
+INSERT IGNORE INTO alerts (id, vehicle_id, alert_type, message) VALUES
+  (1, 2, 'overspeed', 'Exceeded 75 km/h limit (recorded 88 km/h near NH-48 Toll).'),
+  (2, 4, 'idle', 'Engine running while stationary for 24 minutes.'),
+  (3, 5, 'low_battery', 'GPS tracker internal battery dropped below 45%.');
+
+INSERT IGNORE INTO support_tickets (id, user_id, vehicle_plate, subject, message, reply, status) VALUES
+  (1, 1, 'TN01AB-4410', 'GPS antenna check', 'Confirm GT06 antenna placement on bus roof.', 'Verified signal strength at 13 satellites.', 'answered'),
+  (2, 1, 'TN09CL-7821', 'Fuel sensor calibration', 'Need calibration chart added for 250L diesel tank.', NULL, 'open');
+
+INSERT IGNORE INTO gps_positions (id, vehicle_id, latitude, longitude, heading, speed_kmh, ignition, satellites, recorded_at) VALUES
+  (1, 1, 13.0400000, 80.1950000, 58, 42, 1, 12, DATE_SUB(NOW(), INTERVAL 35 MINUTE)),
+  (2, 1, 13.0445000, 80.2002000, 60, 48, 1, 13, DATE_SUB(NOW(), INTERVAL 30 MINUTE)),
+  (3, 1, 13.0492000, 80.2054000, 62, 54, 1, 13, DATE_SUB(NOW(), INTERVAL 25 MINUTE)),
+  (4, 1, 13.0540000, 80.2108000, 61, 56, 1, 13, DATE_SUB(NOW(), INTERVAL 20 MINUTE)),
+  (5, 1, 13.0581000, 80.2149000, 62, 52, 1, 13, DATE_SUB(NOW(), INTERVAL 15 MINUTE)),
+  (6, 1, 13.0620000, 80.2190000, 62, 58, 1, 13, DATE_SUB(NOW(), INTERVAL 10 MINUTE)),
+  (7, 2, 12.9900000, 79.9950000, 250, 72, 1, 11, DATE_SUB(NOW(), INTERVAL 30 MINUTE)),
+  (8, 2, 12.9860000, 79.9830000, 252, 79, 1, 12, DATE_SUB(NOW(), INTERVAL 20 MINUTE)),
+  (9, 2, 12.9820000, 79.9720000, 254, 84, 1, 12, DATE_SUB(NOW(), INTERVAL 10 MINUTE)),
+  (10, 2, 12.9780000, 79.9610000, 255, 88, 1, 12, DATE_SUB(NOW(), INTERVAL 2 MINUTE));

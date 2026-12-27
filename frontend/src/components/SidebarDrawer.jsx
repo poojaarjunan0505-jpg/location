@@ -25,7 +25,7 @@ export default function SidebarDrawer({
   activePage,
   onNavigate,
   username,
-  mockMode,
+  socketConnected,
   onLogout,
 }) {
   const [reportsOpen, setReportsOpen] = useState(false);
@@ -133,7 +133,10 @@ export default function SidebarDrawer({
         </nav>
 
         <div className="sidebar-footer">
-          v {API_CONFIG.appVersion} &bull; {mockMode ? 'Demo Mode' : 'Live Mode'}
+          v {API_CONFIG.appVersion} &bull;{' '}
+          <span style={{ color: socketConnected ? '#28a745' : '#ef6c42', fontWeight: 700 }}>
+            {socketConnected ? 'Live Connected' : 'Connecting...'}
+          </span>
         </div>
       </aside>
     </>

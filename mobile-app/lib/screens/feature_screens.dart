@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/config/api_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
-import '../services/mock_fleet_service.dart';
+import '../services/api_service.dart';
 
 class NewVehicleScreen extends StatefulWidget {
   const NewVehicleScreen({super.key});
@@ -22,6 +22,7 @@ class _NewVehicleScreenState extends State<NewVehicleScreen> {
   final _limitCtrl = TextEditingController(text: '80');
   VehicleType _type = VehicleType.bus;
   String _protocol = 'gt06';
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -34,42 +35,34 @@ class _NewVehicleScreenState extends State<NewVehicleScreen> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final now = DateTime.now();
-    final v = Vehicle(
-      id: 'v_${now.millisecondsSinceEpoch}',
-      plateNumber: _plateCtrl.text.trim().toUpperCase(),
-      modelName: _modelCtrl.text.trim(),
-      type: _type,
-      imei: _imeiCtrl.text.trim(),
-      protocol: _protocol,
-      status: VehicleStatus.stopped,
-      latitude: 13.0827,
-      longitude: 80.2707,
-      heading: 0,
-      speedKmh: 0,
-      speedLimitKmh: double.tryParse(_limitCtrl.text) ?? 80,
-      todayKm: 0,
-      fuelUsedLiters: 0,
-      mileageKmPerLiter: _type.defaultMileageKmPerLiter,
-      lastUpdated: now,
-      statusSince: now,
-      address: 'Awaiting first GPS packet from IMEI ${_imeiCtrl.text.trim()}',
-      batteryPercent: 100,
-      gsmSignal: 4,
-      satellites: 11,
-      ignitionOn: false,
-      acOn: false,
-      engineLocked: false,
-      driverName: _driverCtrl.text.trim().isEmpty ? 'Unassigned' : _driverCtrl.text.trim(),
-      driverPhone: _phoneCtrl.text.trim(),
-    );
-    MockFleetService.instance.addVehicle(v);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Added ${v.plateNumber} (${v.type.label})')),
-    );
-    Navigator.pop(context);
+    setState(() => _saving = true);
+    try {
+      final created = await ApiService.instance.createVehicle({
+        'plate_number': _plateCtrl.text.trim().toUpperCase(),
+        'model_name': _modelCtrl.text.trim(),
+        'vehicle_type': _type.apiValue,
+        'imei': _imeiCtrl.text.trim(),
+        'protocol': _protocol,
+        'speed_limit_kmh': double.tryParse(_limitCtrl.text) ?? 80,
+        'mileage_kmpl': _type.defaultMileageKmPerLiter,
+        'driver_name': _driverCtrl.text.trim(),
+        'driver_phone': _phoneCtrl.text.trim(),
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved ${created.plateNumber} to MySQL')),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -148,8 +141,8 @@ class _NewVehicleScreenState extends State<NewVehicleScreen> {
                 foregroundColor: Colors.white,
                 minimumSize: const Size.fromHeight(48),
               ),
-              onPressed: _save,
-              child: const Text('Save Vehicle'),
+              onPressed: _saving ? null : _save,
+              child: Text(_saving ? 'Saving...' : 'Save Vehicle'),
             ),
           ],
         ),
@@ -158,44 +151,74 @@ class _NewVehicleScreenState extends State<NewVehicleScreen> {
   }
 }
 
-class ReportsScreen extends StatelessWidget {
+class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
 
   @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final rows = await ApiService.instance.fetchReportSummary();
+      if (mounted) setState(() => _rows = rows);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final vehicles = MockFleetService.instance.vehicles;
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Reports'),
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: vehicles.length,
-        itemBuilder: (context, index) {
-          final v = vehicles[index];
-          return Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: v.status.color.withValues(alpha: 0.15),
-                child: Icon(v.type.icon, color: v.status.color),
-              ),
-              title: Text('${v.plateNumber} · ${v.type.label}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(
-                'Today: ${v.todayKm.toStringAsFixed(1)} km  •  Fuel: ${v.fuelUsedLiters.toStringAsFixed(2)} L\n'
-                'Max/Limit: ${v.speedKmh.round()}/${v.speedLimitKmh.round()} km/h  •  Since: ${v.sinceFormatted}',
-              ),
-              isThreeLine: true,
-              trailing: const Icon(Icons.download_rounded, color: AppColors.primary),
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('CSV export will connect to GET /api/reports/summary')),
-                );
-              },
-            ),
-          );
-        },
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Text(_error!, style: const TextStyle(color: Colors.redAccent)))
+              : _rows.isEmpty
+                  ? const Center(child: Text('No report data found.'))
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: _rows.length,
+                      itemBuilder: (context, index) {
+                        final r = _rows[index];
+                        final type = VehicleTypeExt.fromString('${r['vehicle_type']}');
+                        final status = VehicleStatusExt.fromString('${r['status']}');
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: status.color.withValues(alpha: 0.15),
+                              child: Icon(type.icon, color: status.color),
+                            ),
+                            title: Text(
+                              '${r['plate_number']} · ${type.label}',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              'Today: ${r['today_km'] ?? 0} km  •  Fuel: ${r['fuel_used_liters'] ?? 0} L\n'
+                              'Speed: ${r['speed_kmh'] ?? 0}/${r['speed_limit_kmh'] ?? 80} km/h  •  Status: ${status.label}',
+                            ),
+                            isThreeLine: true,
+                          ),
+                        );
+                      },
+                    ),
     );
   }
 }
@@ -208,10 +231,33 @@ class GeofenceScreen extends StatefulWidget {
 }
 
 class _GeofenceScreenState extends State<GeofenceScreen> {
-  final _fleet = MockFleetService.instance;
+  List<GeofenceZone> _zones = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await ApiService.instance.fetchGeofences();
+      if (mounted) setState(() => _zones = list);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   void _addDialog() {
     final nameCtrl = TextEditingController();
+    final latCtrl = TextEditingController(text: '13.0827');
+    final lngCtrl = TextEditingController(text: '80.2707');
     final radiusCtrl = TextEditingController(text: '1500');
     showDialog(
       context: context,
@@ -221,31 +267,34 @@ class _GeofenceScreenState extends State<GeofenceScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Zone Name')),
-            const SizedBox(height: 10),
-            TextField(
-              controller: radiusCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Radius (meters)'),
-            ),
+            const SizedBox(height: 8),
+            TextField(controller: latCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Latitude')),
+            const SizedBox(height: 8),
+            TextField(controller: lngCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Longitude')),
+            const SizedBox(height: 8),
+            TextField(controller: radiusCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Radius (meters)')),
           ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               if (nameCtrl.text.trim().isEmpty) return;
-              setState(() {
-                _fleet.addGeofence(
-                  GeofenceZone(
-                    id: 'g_${DateTime.now().millisecondsSinceEpoch}',
-                    name: nameCtrl.text.trim(),
-                    latitude: 13.0827,
-                    longitude: 80.2707,
-                    radiusMeters: double.tryParse(radiusCtrl.text) ?? 1500,
-                  ),
-                );
-              });
               Navigator.pop(context);
+              try {
+                final created = await ApiService.instance.createGeofence(
+                  name: nameCtrl.text.trim(),
+                  latitude: double.tryParse(latCtrl.text) ?? 13.0827,
+                  longitude: double.tryParse(lngCtrl.text) ?? 80.2707,
+                  radiusMeters: double.tryParse(radiusCtrl.text) ?? 1500,
+                );
+                if (mounted) setState(() => _zones = [created, ..._zones]);
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                );
+              }
             },
             child: const Text('Create'),
           ),
@@ -256,28 +305,69 @@ class _GeofenceScreenState extends State<GeofenceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final zones = _fleet.geofences;
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Geofence'),
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: zones.length,
-        itemBuilder: (context, index) {
-          final z = zones[index];
-          return Card(
-            child: SwitchListTile(
-              secondary: const Icon(Icons.share_location_rounded, color: Color(0xFFFF5722)),
-              title: Text(z.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('Radius: ${z.radiusMeters.round()} m  •  Enter/Exit Alerts'),
-              value: z.active,
-              onChanged: (val) => setState(() => z.active = val),
-            ),
-          );
-        },
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _zones.isEmpty
+              ? const Center(child: Text('No geofences yet.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _zones.length,
+                  itemBuilder: (context, index) {
+                    final z = _zones[index];
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.share_location_rounded, color: Color(0xFFFF5722)),
+                        title: Text(z.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text('Radius: ${z.radiusMeters.round()} m'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              value: z.active,
+                              onChanged: (val) async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                try {
+                                  final updated = await ApiService.instance.toggleGeofence(z.id, val);
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _zones = _zones.map((x) => x.id == z.id ? updated : x).toList();
+                                  });
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                                  );
+                                }
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                try {
+                                  await ApiService.instance.deleteGeofence(z.id);
+                                  if (mounted) {
+                                    setState(() => _zones = _zones.where((x) => x.id != z.id).toList());
+                                  }
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -297,9 +387,32 @@ class FuelPriceScreen extends StatefulWidget {
 }
 
 class _FuelPriceScreenState extends State<FuelPriceScreen> {
-  final _fleet = MockFleetService.instance;
-  late final _dieselCtrl = TextEditingController(text: _fleet.dieselPrice.toStringAsFixed(2));
-  late final _petrolCtrl = TextEditingController(text: _fleet.petrolPrice.toStringAsFixed(2));
+  final _dieselCtrl = TextEditingController();
+  final _petrolCtrl = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prices = await ApiService.instance.fetchFuelPrices();
+      if (!mounted) return;
+      _dieselCtrl.text = (prices['diesel'] ?? 92.4).toStringAsFixed(2);
+      _petrolCtrl.text = (prices['petrol'] ?? 100.75).toStringAsFixed(2);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -315,72 +428,124 @@ class _FuelPriceScreenState extends State<FuelPriceScreen> {
         flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Fuel Price'),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            TextField(
-              controller: _dieselCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Diesel Price (₹ / Liter)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _petrolCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Petrol Price (₹ / Liter)'),
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size.fromHeight(48),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _dieselCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Diesel Price (₹ / Liter)'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _petrolCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Petrol Price (₹ / Liter)'),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            setState(() => _saving = true);
+                            try {
+                              await ApiService.instance.updateFuelPrices(
+                                double.tryParse(_dieselCtrl.text) ?? 92.4,
+                                double.tryParse(_petrolCtrl.text) ?? 100.75,
+                              );
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                const SnackBar(content: Text('Fuel prices saved to MySQL')),
+                              );
+                            } catch (e) {
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                              );
+                            } finally {
+                              if (mounted) setState(() => _saving = false);
+                            }
+                          },
+                    child: Text(_saving ? 'Saving...' : 'Update Prices'),
+                  ),
+                ],
               ),
-              onPressed: () {
-                _fleet.dieselPrice = double.tryParse(_dieselCtrl.text) ?? _fleet.dieselPrice;
-                _fleet.petrolPrice = double.tryParse(_petrolCtrl.text) ?? _fleet.petrolPrice;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Fuel prices updated')),
-                );
-              },
-              child: const Text('Update Prices'),
             ),
-          ],
-        ),
-      ),
     );
   }
 }
 
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  List<AlertItem> _alerts = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await ApiService.instance.fetchAlerts();
+      if (mounted) setState(() => _alerts = list);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final alerts = MockFleetService.instance.alerts;
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.headerGradient)),
         title: const Text('Notifications & Alerts'),
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: alerts.length,
-        itemBuilder: (context, index) {
-          final a = alerts[index];
-          return Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: a.severityColor.withValues(alpha: 0.15),
-                child: Icon(Icons.notifications_active_rounded, color: a.severityColor),
-              ),
-              title: Text('${a.type} · ${a.vehiclePlate}', style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(a.message),
-            ),
-          );
-        },
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _alerts.isEmpty
+              ? const Center(child: Text('No alerts recorded.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _alerts.length,
+                  itemBuilder: (context, index) {
+                    final a = _alerts[index];
+                    return Card(
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: a.severityColor.withValues(alpha: 0.15),
+                          child: Icon(Icons.notifications_active_rounded, color: a.severityColor),
+                        ),
+                        title: Text(
+                          '${a.type} · ${a.vehiclePlate}',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(a.message),
+                      ),
+                    );
+                  },
+                ),
     );
   }
 }
@@ -395,7 +560,28 @@ class TicketsScreen extends StatefulWidget {
 }
 
 class _TicketsScreenState extends State<TicketsScreen> {
-  final _fleet = MockFleetService.instance;
+  List<TicketItem> _tickets = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final list = await ApiService.instance.fetchTickets();
+      if (mounted) setState(() => _tickets = list);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   void _newTicket() {
     final subjectCtrl = TextEditingController();
@@ -418,21 +604,22 @@ class _TicketsScreenState extends State<TicketsScreen> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () {
-              if (subjectCtrl.text.trim().isEmpty) return;
-              setState(() {
-                _fleet.addTicket(
-                  TicketItem(
-                    id: 'T-${1050 + _fleet.tickets.length}',
-                    subject: subjectCtrl.text.trim(),
-                    vehiclePlate: plateCtrl.text.trim(),
-                    message: msgCtrl.text.trim(),
-                    status: 'Open',
-                    createdAt: DateTime.now(),
-                  ),
-                );
-              });
+            onPressed: () async {
+              if (subjectCtrl.text.trim().isEmpty || msgCtrl.text.trim().isEmpty) return;
               Navigator.pop(context);
+              try {
+                final created = await ApiService.instance.createTicket(
+                  subject: subjectCtrl.text.trim(),
+                  vehiclePlate: plateCtrl.text.trim().toUpperCase(),
+                  message: msgCtrl.text.trim(),
+                );
+                if (mounted) setState(() => _tickets = [created, ..._tickets]);
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                );
+              }
             },
             child: const Text('Submit'),
           ),
@@ -446,14 +633,30 @@ class _TicketsScreenState extends State<TicketsScreen> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('Reply · ${ticket.id}'),
+        title: Text('Reply · T-${ticket.id}'),
         content: TextField(controller: replyCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Answer')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           ElevatedButton(
-            onPressed: () {
-              setState(() => _fleet.replyTicket(ticket.id, replyCtrl.text.trim()));
+            onPressed: () async {
+              if (replyCtrl.text.trim().isEmpty) return;
               Navigator.pop(context);
+              try {
+                final updated = await ApiService.instance.replyTicket(
+                  ticket.id,
+                  replyCtrl.text.trim(),
+                );
+                if (mounted) {
+                  setState(() {
+                    _tickets = _tickets.map((t) => t.id == ticket.id ? updated : t).toList();
+                  });
+                }
+              } catch (e) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+                );
+              }
             },
             child: const Text('Save Reply'),
           ),
@@ -464,50 +667,53 @@ class _TicketsScreenState extends State<TicketsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tickets = _fleet.tickets;
     return Scaffold(
       appBar: AppBar(
         flexibleSpace: Container(decoration: const BoxDecoration(gradient: AppColors.headerGradient)),
         title: Text(widget.openReplyTab ? 'Answer Ticket' : 'Raise Ticket'),
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: tickets.length,
-        itemBuilder: (context, index) {
-          final t = tickets[index];
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(t.id, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
-                      const Spacer(),
-                      Chip(label: Text(t.status)),
-                    ],
-                  ),
-                  Text(t.subject, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Text(t.message, style: const TextStyle(color: AppColors.textSecondary)),
-                  if (t.reply != null && t.reply!.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text('Reply: ${t.reply}', style: const TextStyle(color: Color(0xFF2E7D32))),
-                  ],
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => _replyDialog(t),
-                      child: const Text('Reply'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _tickets.isEmpty
+              ? const Center(child: Text('No tickets found.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _tickets.length,
+                  itemBuilder: (context, index) {
+                    final t = _tickets[index];
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text('T-${t.id}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
+                                const Spacer(),
+                                Chip(label: Text(t.status)),
+                              ],
+                            ),
+                            Text(t.subject, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            Text(t.message, style: const TextStyle(color: AppColors.textSecondary)),
+                            if (t.reply != null && t.reply!.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text('Reply: ${t.reply}', style: const TextStyle(color: Color(0xFF2E7D32))),
+                            ],
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => _replyDialog(t),
+                                child: const Text('Reply'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
@@ -592,11 +798,12 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   final _urlCtrl = TextEditingController(text: ApiConfig.baseUrl);
-  final _fleet = MockFleetService.instance;
+  final _wsCtrl = TextEditingController(text: ApiConfig.socketUrl);
 
   @override
   void dispose() {
     _urlCtrl.dispose();
+    _wsCtrl.dispose();
     super.dispose();
   }
 
@@ -610,23 +817,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          SwitchListTile(
-            title: const Text('Use Demo / Simulated GPS Mode'),
-            subtitle: const Text('Turn off after starting the Node.js + MySQL + MQTT backend'),
-            value: ApiConfig.useMockMode,
-            onChanged: (val) => setState(() => ApiConfig.useMockMode = val),
-          ),
-          SwitchListTile(
-            title: const Text('Overspeed & Geofence Alerts'),
-            value: _fleet.pushAlertsEnabled,
-            onChanged: (val) => setState(() => _fleet.pushAlertsEnabled = val),
-          ),
-          const SizedBox(height: 12),
           TextField(
             controller: _urlCtrl,
             decoration: const InputDecoration(labelText: 'Backend API Base URL'),
           ),
           const SizedBox(height: 12),
+          TextField(
+            controller: _wsCtrl,
+            decoration: const InputDecoration(labelText: 'Socket.IO Server URL'),
+          ),
+          const SizedBox(height: 18),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
@@ -635,9 +835,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             onPressed: () {
               ApiConfig.baseUrl = _urlCtrl.text.trim();
-              ApiConfig.socketUrl = ApiConfig.baseUrl.replaceAll('/api', '');
+              ApiConfig.socketUrl = _wsCtrl.text.trim();
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Settings saved')),
+                const SnackBar(content: Text('Server settings saved')),
               );
             },
             child: const Text('Save Server Settings'),

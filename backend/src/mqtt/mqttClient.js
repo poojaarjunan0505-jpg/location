@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { parseTelemetry } = require('./parsers');
 
 let client = null;
+let lastErrorLoggedAt = 0;
 
 function computeStatus(speedKmh, speedLimitKmh, ignitionOn) {
   if (!ignitionOn) return 'stopped';
@@ -18,16 +19,23 @@ function startMqtt(io) {
   client = mqtt.connect(brokerUrl, {
     username: process.env.MQTT_USERNAME || undefined,
     password: process.env.MQTT_PASSWORD || undefined,
-    reconnectPeriod: 5000,
+    reconnectPeriod: 10000,
   });
 
   client.on('connect', () => {
+    lastErrorLoggedAt = 0;
     console.log(`[MQTT] Connected to ${brokerUrl}, subscribing to ${topic}`);
     client.subscribe(topic);
   });
 
   client.on('error', (err) => {
-    console.error('[MQTT] Error:', err.message);
+    const now = Date.now();
+    if (now - lastErrorLoggedAt > 60000) {
+      lastErrorLoggedAt = now;
+      console.warn(
+        `[MQTT] Broker unavailable at ${brokerUrl} (${err.message}). Retrying quietly...`
+      );
+    }
   });
 
   client.on('message', async (msgTopic, payload) => {
@@ -100,11 +108,12 @@ function startMqtt(io) {
 
       if (status === 'overspeed') {
         const message = `Exceeded ${vehicle.speed_limit_kmh} km/h (recorded ${Math.round(point.speedKmh)} km/h)`;
-        await pool.query(
+        const [alertRes] = await pool.query(
           `INSERT INTO alerts (vehicle_id, alert_type, message) VALUES (?, 'overspeed', ?)`,
           [vehicle.id, message]
         );
         io.emit('vehicle:alert', {
+          id: alertRes.insertId,
           vehicle_id: vehicle.id,
           plate_number: vehicle.plate_number,
           alert_type: 'overspeed',

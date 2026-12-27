@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
+import '../services/api_service.dart';
 import '../services/external_map_launcher.dart';
-import '../services/mock_fleet_service.dart';
 
 class HistoryPlaybackScreen extends StatefulWidget {
   const HistoryPlaybackScreen({super.key, required this.vehicle});
@@ -21,7 +21,9 @@ class HistoryPlaybackScreen extends StatefulWidget {
 
 class _HistoryPlaybackScreenState extends State<HistoryPlaybackScreen> {
   final _mapController = MapController();
-  late List<GpsPoint> _points;
+  List<GpsPoint> _points = [];
+  bool _loading = true;
+  String? _error;
   int _currentIndex = 0;
   bool _playing = false;
   int _speedMultiplier = 1;
@@ -31,8 +33,27 @@ class _HistoryPlaybackScreenState extends State<HistoryPlaybackScreen> {
   @override
   void initState() {
     super.initState();
-    _points = MockFleetService.instance.historyFor(widget.vehicle.id);
-    if (_points.isNotEmpty) _currentIndex = _points.length - 1;
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final pts = await ApiService.instance.fetchHistory(widget.vehicle.id);
+      if (!mounted) return;
+      setState(() {
+        _points = pts;
+        _currentIndex = pts.isNotEmpty ? pts.length - 1 : 0;
+      });
+      if (pts.isNotEmpty) {
+        final last = pts.last;
+        _mapController.move(LatLng(last.latitude, last.longitude), 13.0);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = '$e'.replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -250,62 +271,75 @@ class _HistoryPlaybackScreenState extends State<HistoryPlaybackScreen> {
             margin: const EdgeInsets.all(12),
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Column(
-                children: [
-                  if (point != null)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${point.timestamp.hour.toString().padLeft(2, '0')}:${point.timestamp.minute.toString().padLeft(2, '0')}:${point.timestamp.second.toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Text(
-                          '${point.speedKmh.round()} km/h  •  ${point.ignition ? 'IGN ON' : 'IGN OFF'}',
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  Slider(
-                    value: _currentIndex.toDouble(),
-                    min: 0,
-                    max: max(1, _points.length - 1).toDouble(),
-                    activeColor: AppColors.primary,
-                    onChanged: (v) {
-                      setState(() => _currentIndex = v.round());
-                      final p = _points[_currentIndex];
-                      _mapController.move(
-                        LatLng(p.latitude, p.longitude),
-                        _mapController.camera.zoom,
-                      );
-                    },
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton.filled(
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                        ),
-                        onPressed: _togglePlay,
-                        icon: Icon(
-                          _playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      OutlinedButton(
-                        onPressed: _cycleSpeed,
-                        child: Text('${_speedMultiplier}x Speed'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Text(_error!, style: const TextStyle(color: Colors.redAccent))
+                      : _points.isEmpty
+                          ? Text(
+                              'No GPS history recorded yet for ${widget.vehicle.plateNumber}.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AppColors.textSecondary),
+                            )
+                          : Column(
+                              children: [
+                                if (point != null)
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${point.timestamp.hour.toString().padLeft(2, '0')}:${point.timestamp.minute.toString().padLeft(2, '0')}:${point.timestamp.second.toString().padLeft(2, '0')}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${point.speedKmh.round()} km/h  •  ${point.ignition ? 'IGN ON' : 'IGN OFF'}',
+                                        style: const TextStyle(
+                                          color: AppColors.primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                Slider(
+                                  value: _currentIndex.toDouble(),
+                                  min: 0,
+                                  max: max(1, _points.length - 1).toDouble(),
+                                  activeColor: AppColors.primary,
+                                  onChanged: (v) {
+                                    setState(() => _currentIndex = v.round());
+                                    final p = _points[_currentIndex];
+                                    _mapController.move(
+                                      LatLng(p.latitude, p.longitude),
+                                      _mapController.camera.zoom,
+                                    );
+                                  },
+                                ),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    IconButton.filled(
+                                      style: IconButton.styleFrom(
+                                        backgroundColor: AppColors.primary,
+                                      ),
+                                      onPressed: _togglePlay,
+                                      icon: Icon(
+                                        _playing
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    OutlinedButton(
+                                      onPressed: _cycleSpeed,
+                                      child: Text('${_speedMultiplier}x Speed'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
             ),
           ),
         ],

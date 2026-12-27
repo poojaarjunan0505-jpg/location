@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import { ExternalLink, Layers, Pause, Play } from 'lucide-react';
 import { openInGoogleMaps } from '../config/apiConfig';
+import { apiFetchHistory } from '../services/fleetStore';
 
-export default function HistoryPlaybackPage({ vehicle, points }) {
+export default function HistoryPlaybackPage({ vehicle, apiBaseUrl, token }) {
   const mapEl = useRef(null);
   const mapRef = useRef(null);
   const tileRef = useRef(null);
@@ -11,10 +12,35 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
   const traveledRef = useRef(null);
   const markerRef = useRef(null);
 
-  const [index, setIndex] = useState(Math.max(0, points.length - 1));
+  const [points, setPoints] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speedMult, setSpeedMult] = useState(1);
   const [satellite, setSatellite] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    setPlaying(false);
+    apiFetchHistory(apiBaseUrl, token, vehicle.id)
+      .then((pts) => {
+        if (cancelled) return;
+        setPoints(pts);
+        setIndex(Math.max(0, pts.length - 1));
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || 'Failed to load history.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiBaseUrl, token, vehicle.id]);
 
   const point = points[index] || null;
   const maxSpeed = useMemo(
@@ -31,10 +57,10 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
 
   useEffect(() => {
     if (!mapEl.current || mapRef.current) return;
-    const center = point
-      ? [point.latitude, point.longitude]
-      : [vehicle.latitude, vehicle.longitude];
-    mapRef.current = L.map(mapEl.current, { center, zoom: 13 });
+    mapRef.current = L.map(mapEl.current, {
+      center: [vehicle.latitude, vehicle.longitude],
+      zoom: 13,
+    });
     return () => {
       mapRef.current?.remove();
       mapRef.current = null;
@@ -54,12 +80,25 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !points.length) return;
+    if (!map) return;
+
+    if (fullLineRef.current) {
+      map.removeLayer(fullLineRef.current);
+      fullLineRef.current = null;
+    }
+    if (traveledRef.current) {
+      map.removeLayer(traveledRef.current);
+      traveledRef.current = null;
+    }
+
+    if (!points.length) {
+      map.setView([vehicle.latitude, vehicle.longitude], 13);
+      return;
+    }
+
     const allLatLng = points.map((p) => [p.latitude, p.longitude]);
     const traveled = allLatLng.slice(0, index + 1);
 
-    if (fullLineRef.current) map.removeLayer(fullLineRef.current);
-    if (traveledRef.current) map.removeLayer(traveledRef.current);
     fullLineRef.current = L.polyline(allLatLng, {
       color: 'rgba(255,255,255,0.7)',
       weight: 4,
@@ -82,7 +121,7 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
       }).addTo(map);
     }
     map.panTo(curr, { animate: true });
-  }, [points, index]);
+  }, [points, index, vehicle.latitude, vehicle.longitude]);
 
   useEffect(() => {
     if (!playing) return;
@@ -130,6 +169,12 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
         )}
       </div>
 
+      {error && (
+        <div className="error-banner" style={{ margin: '10px 12px 0' }}>
+          {error}
+        </div>
+      )}
+
       <div className="history-stats">
         <div className="stat-card">
           <div className="stat-value">{vehicle.todayKm.toFixed(1)} km</div>
@@ -146,40 +191,52 @@ export default function HistoryPlaybackPage({ vehicle, points }) {
       </div>
 
       <div className="playback-card">
-        {point && (
-          <div className="row-between" style={{ fontSize: 13, marginBottom: 6 }}>
-            <strong>{new Date(point.timestamp).toLocaleTimeString()}</strong>
-            <span style={{ color: '#3e1255', fontWeight: 700 }}>
-              {Math.round(point.speedKmh)} km/h &bull; {point.ignition ? 'IGN ON' : 'IGN OFF'}
-            </span>
+        {loading ? (
+          <div style={{ textAlign: 'center', color: '#6b6575', fontSize: 13 }}>
+            Loading GPS history from MySQL...
           </div>
+        ) : points.length === 0 ? (
+          <div style={{ textAlign: 'center', color: '#6b6575', fontSize: 13 }}>
+            No GPS history points recorded yet for {vehicle.plateNumber}.
+          </div>
+        ) : (
+          <>
+            {point && (
+              <div className="row-between" style={{ fontSize: 13, marginBottom: 6 }}>
+                <strong>{new Date(point.timestamp).toLocaleTimeString()}</strong>
+                <span style={{ color: '#3e1255', fontWeight: 700 }}>
+                  {Math.round(point.speedKmh)} km/h &bull; {point.ignition ? 'IGN ON' : 'IGN OFF'}
+                </span>
+              </div>
+            )}
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, points.length - 1)}
+              value={index}
+              onChange={(e) => setIndex(Number(e.target.value))}
+              style={{ width: '100%', accentColor: '#3e1255' }}
+              aria-label="Route playback position"
+            />
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn-primary auto-width"
+                onClick={togglePlay}
+              >
+                {playing ? <Pause size={16} /> : <Play size={16} />}
+                {playing ? 'Pause' : 'Play'}
+              </button>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => setSpeedMult((m) => (m === 1 ? 2 : m === 2 ? 4 : 1))}
+              >
+                {speedMult}x Speed
+              </button>
+            </div>
+          </>
         )}
-        <input
-          type="range"
-          min={0}
-          max={Math.max(0, points.length - 1)}
-          value={index}
-          onChange={(e) => setIndex(Number(e.target.value))}
-          style={{ width: '100%', accentColor: '#3e1255' }}
-          aria-label="Route playback position"
-        />
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 8 }}>
-          <button
-            type="button"
-            className="btn-primary auto-width"
-            onClick={togglePlay}
-          >
-            {playing ? <Pause size={16} /> : <Play size={16} />}
-            {playing ? 'Pause' : 'Play'}
-          </button>
-          <button
-            type="button"
-            className="btn-outline"
-            onClick={() => setSpeedMult((m) => (m === 1 ? 2 : m === 2 ? 4 : 1))}
-          >
-            {speedMult}x Speed
-          </button>
-        </div>
       </div>
     </div>
   );

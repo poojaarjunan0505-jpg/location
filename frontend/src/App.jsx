@@ -1,18 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Filter,
-  Map as MapIcon,
-  Menu,
-  Search,
-  X,
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Filter, Map as MapIcon, Menu, RefreshCw, Search, X } from 'lucide-react';
 import { API_CONFIG, openStreetViewInGoogleMaps } from './config/apiConfig';
 import {
   VEHICLE_TYPES,
+  apiCreateGeofence,
+  apiCreateTicket,
+  apiCreateVehicle,
+  apiDeleteGeofence,
+  apiFetchAlerts,
+  apiFetchFuelPrices,
+  apiFetchGeofences,
+  apiFetchTickets,
   apiFetchVehicles,
+  apiMe,
+  apiReplyTicket,
+  apiSendCommand,
+  apiToggleGeofence,
+  apiUpdateFuelPrices,
   connectLiveSocket,
-  createInitialFleet,
-  stepSimulation,
 } from './services/fleetStore';
 import SidebarDrawer from './components/SidebarDrawer';
 import StatusSummaryBar from './components/StatusSummaryBar';
@@ -34,6 +39,8 @@ import {
   TicketsPage,
 } from './pages/FeaturePages';
 
+const TOKEN_KEY = 'gps_track_token';
+
 const TITLES = {
   dashboard: 'Dashboard',
   live_map: 'Live Satellite Map',
@@ -52,29 +59,36 @@ const TITLES = {
   contact_us: 'Contact Us',
 };
 
+function readStoredToken() {
+  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+}
+
+function clearStoredToken() {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
 export default function App() {
-  const initial = useMemo(() => createInitialFleet(), []);
+  const [apiBaseUrl, setApiBaseUrl] = useState(
+    () => localStorage.getItem('gps_track_api_url') || API_CONFIG.baseUrl
+  );
+  const [socketUrl, setSocketUrl] = useState(
+    () => localStorage.getItem('gps_track_socket_url') || API_CONFIG.socketUrl
+  );
 
   const [session, setSession] = useState(null);
-  const [mockMode, setMockMode] = useState(API_CONFIG.defaultMockMode);
-  const [apiBaseUrl, setApiBaseUrl] = useState(API_CONFIG.baseUrl);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [socketConnected, setSocketConnected] = useState(false);
+
   const [page, setPage] = useState('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [loadingData, setLoadingData] = useState(false);
 
-  const [fleet, setFleet] = useState(() => ({
-    vehicles: initial.vehicles,
-    history: initial.history,
-  }));
-  const vehicles = fleet.vehicles;
-  const history = fleet.history;
-  const setVehicles = (updater) =>
-    setFleet((prev) => ({
-      ...prev,
-      vehicles: typeof updater === 'function' ? updater(prev.vehicles) : updater,
-    }));
-  const [geofences, setGeofences] = useState(initial.geofences);
-  const [alerts, setAlerts] = useState(initial.alerts);
-  const [tickets, setTickets] = useState(initial.tickets);
+  const [vehicles, setVehicles] = useState([]);
+  const [historyMap, setHistoryMap] = useState({});
+  const [geofences, setGeofences] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [tickets, setTickets] = useState([]);
   const [dieselPrice, setDieselPrice] = useState(92.4);
   const [petrolPrice, setPetrolPrice] = useState(100.75);
 
@@ -89,46 +103,101 @@ export default function App() {
   const [showGeofences, setShowGeofences] = useState(true);
   const [toast, setToast] = useState('');
 
-  const notify = (msg) => {
+  const notify = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 2800);
-  };
+    setTimeout(() => setToast(''), 3000);
+  }, []);
 
-  // Live simulation loop (demo mode) or real Socket.IO + REST (live mode)
+  // Restore saved JWT session on page load
   useEffect(() => {
-    if (!session) return;
-    if (mockMode) {
-      const id = setInterval(() => {
-        setFleet((prev) => stepSimulation(prev.vehicles, prev.history));
-      }, 3000);
-      return () => clearInterval(id);
+    const savedToken = readStoredToken();
+    if (!savedToken) {
+      setCheckingSession(false);
+      return;
     }
-
-    let active = true;
-    apiFetchVehicles(apiBaseUrl, session.token)
-      .then((list) => {
-        if (active) setVehicles(list);
+    apiMe(apiBaseUrl, savedToken)
+      .then((res) => {
+        setSession({
+          username: res.user.username,
+          fullName: res.user.full_name,
+          role: res.user.role,
+          token: savedToken,
+        });
       })
-      .catch((err) => notify(`Backend error: ${err.message}`));
+      .catch(() => {
+        clearStoredToken();
+      })
+      .finally(() => setCheckingSession(false));
+  }, [apiBaseUrl]);
 
-    const socket = connectLiveSocket(session.token, (updated) => {
-      setVehicles((prev) => {
-        const idx = prev.findIndex((v) => v.id === updated.id);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = updated;
-          return copy;
-        }
-        return [updated, ...prev];
-      });
+  const loadAllData = useCallback(async () => {
+    if (!session?.token) return;
+    setLoadingData(true);
+    try {
+      const [vList, gList, aList, tList, fuel] = await Promise.all([
+        apiFetchVehicles(apiBaseUrl, session.token),
+        apiFetchGeofences(apiBaseUrl, session.token),
+        apiFetchAlerts(apiBaseUrl, session.token),
+        apiFetchTickets(apiBaseUrl, session.token),
+        apiFetchFuelPrices(apiBaseUrl, session.token),
+      ]);
+      setVehicles(vList);
+      setGeofences(gList);
+      setAlerts(aList);
+      setTickets(tList);
+      setDieselPrice(Number(fuel.diesel_price ?? 92.4));
+      setPetrolPrice(Number(fuel.petrol_price ?? 100.75));
+    } catch (err) {
+      notify(`Failed to load backend data: ${err.message}`);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [apiBaseUrl, session?.token, notify]);
+
+  // Load initial data + connect real-time Socket.IO stream
+  useEffect(() => {
+    if (!session?.token) return;
+    loadAllData();
+
+    const socket = connectLiveSocket(socketUrl, session.token, {
+      onStatus: setSocketConnected,
+      onVehicleUpdate: (updated) => {
+        setVehicles((prev) => {
+          const idx = prev.findIndex((v) => v.id === updated.id);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = updated;
+            return copy;
+          }
+          return [updated, ...prev];
+        });
+        setHistoryMap((prev) => {
+          const list = [
+            ...(prev[updated.id] || []),
+            {
+              latitude: updated.latitude,
+              longitude: updated.longitude,
+              speedKmh: updated.speedKmh,
+              heading: updated.heading,
+              ignition: updated.ignitionOn,
+              timestamp: new Date(updated.lastUpdated).toISOString(),
+            },
+          ];
+          if (list.length > 80) list.shift();
+          return { ...prev, [updated.id]: list };
+        });
+      },
+      onAlert: (alert) => {
+        setAlerts((prev) => [alert, ...prev].slice(0, 100));
+        notify(`${alert.type}: ${alert.plate}`);
+      },
     });
 
     return () => {
-      active = false;
       socket.disconnect();
+      setSocketConnected(false);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, mockMode, apiBaseUrl]);
+  }, [session?.token, socketUrl, loadAllData, notify]);
 
   const filteredVehicles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -147,35 +216,19 @@ export default function App() {
     });
   }, [vehicles, statusFilter, typeFilter, searchQuery]);
 
-  const toggleEngineLock = (vehicleId) => {
-    setVehicles((prev) =>
-      prev.map((v) => {
-        if (v.id !== vehicleId) return v;
-        const locking = !v.engineLocked;
-        setAlerts((a) => [
-          {
-            id: `a_${Date.now()}`,
-            plate: v.plateNumber,
-            type: locking ? 'Engine Locked' : 'Engine Unlocked',
-            message: locking
-              ? 'Remote immobilizer command queued via MQTT.'
-              : 'Remote unlock command queued via MQTT.',
-            color: locking ? '#6a1b9a' : '#28a745',
-            timestamp: Date.now(),
-          },
-          ...a,
-        ]);
-        notify(`${v.plateNumber}: Engine ${locking ? 'locked' : 'unlocked'}`);
-        return {
-          ...v,
-          engineLocked: locking,
-          ignitionOn: locking ? false : v.ignitionOn,
-          speedKmh: locking ? 0 : v.speedKmh,
-          status: locking ? 'stopped' : v.status,
-          lastUpdated: Date.now(),
-        };
-      })
-    );
+  const toggleEngineLock = async (vehicleId) => {
+    const target = vehicles.find((v) => v.id === vehicleId);
+    if (!target) return;
+    const command = target.engineLocked ? 'unlock' : 'lock';
+    try {
+      const res = await apiSendCommand(apiBaseUrl, session.token, vehicleId, command);
+      if (res.vehicle) {
+        setVehicles((prev) => prev.map((v) => (v.id === vehicleId ? res.vehicle : v)));
+      }
+      notify(`${target.plateNumber}: Engine ${command} command ${res.status}.`);
+    } catch (err) {
+      notify(err.message);
+    }
   };
 
   const handleQuickAction = (action, v) => {
@@ -216,14 +269,36 @@ export default function App() {
     }
   };
 
-  if (!session) {
+  const handleLogin = (s) => {
+    clearStoredToken();
+    if (s.remember) {
+      localStorage.setItem(TOKEN_KEY, s.token);
+    } else {
+      sessionStorage.setItem(TOKEN_KEY, s.token);
+    }
+    setSession(s);
+  };
+
+  const handleLogout = () => {
+    clearStoredToken();
+    setSession(null);
+    setVehicles([]);
+    setGeofences([]);
+    setAlerts([]);
+    setTickets([]);
+    setPage('dashboard');
+  };
+
+  if (checkingSession) {
     return (
-      <LoginPage
-        mockMode={mockMode}
-        apiBaseUrl={apiBaseUrl}
-        onLogin={(s) => setSession(s)}
-      />
+      <div className="login-page" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ color: '#3e1255', fontWeight: 700 }}>Connecting to GPS Track backend...</div>
+      </div>
     );
+  }
+
+  if (!session) {
+    return <LoginPage apiBaseUrl={apiBaseUrl} onLogin={handleLogin} />;
   }
 
   return (
@@ -237,8 +312,8 @@ export default function App() {
           setPage(next);
         }}
         username={session.username}
-        mockMode={mockMode}
-        onLogout={() => setSession(null)}
+        socketConnected={socketConnected}
+        onLogout={handleLogout}
       />
 
       <div className="main-area">
@@ -271,6 +346,15 @@ export default function App() {
 
           {page === 'dashboard' && (
             <>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Refresh from backend"
+                aria-label="Refresh vehicles"
+                onClick={loadAllData}
+              >
+                <RefreshCw size={18} />
+              </button>
               <button
                 type="button"
                 className="icon-btn"
@@ -338,7 +422,11 @@ export default function App() {
                 </div>
               )}
 
-              {filteredVehicles.length === 0 ? (
+              {loadingData && vehicles.length === 0 ? (
+                <div className="page-pad" style={{ textAlign: 'center', color: '#6b6575' }}>
+                  Loading vehicles from MySQL...
+                </div>
+              ) : filteredVehicles.length === 0 ? (
                 <div className="page-pad" style={{ textAlign: 'center', color: '#6b6575' }}>
                   No vehicles match the selected filter.
                 </div>
@@ -366,7 +454,7 @@ export default function App() {
           {page === 'live_map' && (
             <LiveMapPage
               vehicles={vehicles}
-              history={history}
+              history={historyMap}
               geofences={geofences}
               initialVehicleId={mapFocusId}
               showGeofences={showGeofences}
@@ -381,7 +469,8 @@ export default function App() {
           {page === 'history' && historyVehicle && (
             <HistoryPlaybackPage
               vehicle={historyVehicle}
-              points={history[historyVehicle.id] || []}
+              apiBaseUrl={apiBaseUrl}
+              token={session.token}
             />
           )}
 
@@ -391,29 +480,51 @@ export default function App() {
 
           {page === 'new_vehicle' && (
             <NewVehiclePage
-              onAdd={(v) => {
-                setVehicles((prev) => [v, ...prev]);
-                notify(`Added ${v.plateNumber}`);
-                setPage('dashboard');
+              onAdd={async (payload) => {
+                try {
+                  const created = await apiCreateVehicle(apiBaseUrl, session.token, payload);
+                  setVehicles((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+                  notify(`Added ${created.plateNumber} to MySQL.`);
+                  setPage('dashboard');
+                } catch (err) {
+                  notify(err.message);
+                }
               }}
             />
           )}
 
           {page === 'reports' && (
-            <ReportsPage vehicles={vehicles} onNotify={notify} />
+            <ReportsPage apiBaseUrl={apiBaseUrl} token={session.token} onNotify={notify} />
           )}
 
           {page === 'geofence' && (
             <GeofencePage
               geofences={geofences}
-              onToggle={(id) =>
-                setGeofences((prev) =>
-                  prev.map((z) => (z.id === id ? { ...z, active: !z.active } : z))
-                )
-              }
-              onAdd={(z) => {
-                setGeofences((prev) => [z, ...prev]);
-                notify(`Created geofence "${z.name}"`);
+              onToggle={async (id, active) => {
+                try {
+                  const updated = await apiToggleGeofence(apiBaseUrl, session.token, id, active);
+                  setGeofences((prev) => prev.map((z) => (z.id === id ? updated : z)));
+                } catch (err) {
+                  notify(err.message);
+                }
+              }}
+              onAdd={async (payload) => {
+                try {
+                  const created = await apiCreateGeofence(apiBaseUrl, session.token, payload);
+                  setGeofences((prev) => [created, ...prev]);
+                  notify(`Created geofence "${created.name}".`);
+                } catch (err) {
+                  notify(err.message);
+                }
+              }}
+              onDelete={async (id) => {
+                try {
+                  await apiDeleteGeofence(apiBaseUrl, session.token, id);
+                  setGeofences((prev) => prev.filter((z) => z.id !== id));
+                  notify('Geofence deleted.');
+                } catch (err) {
+                  notify(err.message);
+                }
               }}
             />
           )}
@@ -422,10 +533,15 @@ export default function App() {
             <FuelPricePage
               dieselPrice={dieselPrice}
               petrolPrice={petrolPrice}
-              onSave={(d, p) => {
-                setDieselPrice(d);
-                setPetrolPrice(p);
-                notify('Fuel prices updated');
+              onSave={async (d, p) => {
+                try {
+                  await apiUpdateFuelPrices(apiBaseUrl, session.token, d, p);
+                  setDieselPrice(d);
+                  setPetrolPrice(p);
+                  notify('Fuel prices saved to MySQL.');
+                } catch (err) {
+                  notify(err.message);
+                }
               }}
             />
           )}
@@ -436,15 +552,23 @@ export default function App() {
             <TicketsPage
               tickets={tickets}
               mode={page === 'answer_ticket' ? 'answer' : 'raise'}
-              onCreate={(t) => {
-                setTickets((prev) => [t, ...prev]);
-                notify(`Ticket ${t.id} submitted`);
+              onCreate={async (payload) => {
+                try {
+                  const created = await apiCreateTicket(apiBaseUrl, session.token, payload);
+                  setTickets((prev) => [created, ...prev]);
+                  notify(`Ticket ${created.code} submitted.`);
+                } catch (err) {
+                  notify(err.message);
+                }
               }}
-              onReply={(id, reply) => {
-                setTickets((prev) =>
-                  prev.map((t) => (t.id === id ? { ...t, reply, status: 'Answered' } : t))
-                );
-                notify(`Reply saved for ${id}`);
+              onReply={async (id, reply) => {
+                try {
+                  const updated = await apiReplyTicket(apiBaseUrl, session.token, id, reply);
+                  setTickets((prev) => prev.map((t) => (t.id === id ? updated : t)));
+                  notify(`Reply saved for ${updated.code}.`);
+                } catch (err) {
+                  notify(err.message);
+                }
               }}
             />
           )}
@@ -455,12 +579,15 @@ export default function App() {
 
           {page === 'settings' && (
             <SettingsPage
-              mockMode={mockMode}
               apiBaseUrl={apiBaseUrl}
-              onSave={(m, u) => {
-                setMockMode(m);
-                setApiBaseUrl(u);
-                notify('Settings saved');
+              socketUrl={socketUrl}
+              socketConnected={socketConnected}
+              onSave={(api, ws) => {
+                setApiBaseUrl(api);
+                setSocketUrl(ws);
+                localStorage.setItem('gps_track_api_url', api);
+                localStorage.setItem('gps_track_socket_url', ws);
+                notify('Server settings saved.');
               }}
             />
           )}

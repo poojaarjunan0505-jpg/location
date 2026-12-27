@@ -4,7 +4,6 @@ export const API_CONFIG = {
   appVersion: '1.0.0',
   baseUrl: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
   socketUrl: import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000',
-  defaultMockMode: (import.meta.env.VITE_USE_MOCK ?? 'true') !== 'false',
 };
 
 export function openInGoogleMaps(lat, lng) {

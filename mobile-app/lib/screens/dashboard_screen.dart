@@ -1,13 +1,9 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
-import '../core/config/api_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
 import '../services/api_service.dart';
 import '../services/external_map_launcher.dart';
-import '../services/mock_fleet_service.dart';
 import '../services/socket_service.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/quick_action_sheet.dart';
@@ -29,62 +25,69 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final _fleet = MockFleetService.instance;
   final _searchCtrl = TextEditingController();
 
-  StreamSubscription<List<Vehicle>>? _subscription;
   List<Vehicle> _allVehicles = [];
   VehicleStatus _selectedStatus = VehicleStatus.all;
   VehicleType? _selectedType;
   bool _showSearch = false;
+  bool _loading = true;
+  bool _socketConnected = false;
 
   @override
   void initState() {
     super.initState();
-    _fleet.ensureInitialized();
-    _allVehicles = _fleet.vehicles;
+    _loadFromBackend();
+    _connectSocket();
+  }
 
-    if (ApiConfig.useMockMode) {
-      _subscription = _fleet.vehiclesStream.listen((list) {
-        if (mounted) setState(() => _allVehicles = list);
-      });
-    } else {
-      _loadFromBackend();
-      SocketService.instance.connect(
-        token: ApiService.instance.token,
-        onVehicleUpdate: (payload) {
-          final updated = Vehicle.fromJson(payload);
-          if (!mounted) return;
-          setState(() {
-            final idx = _allVehicles.indexWhere((v) => v.id == updated.id);
-            if (idx >= 0) {
-              final next = List<Vehicle>.from(_allVehicles);
-              next[idx] = updated;
-              _allVehicles = next;
-            } else {
-              _allVehicles = [updated, ..._allVehicles];
-            }
-          });
-        },
-      );
-    }
+  void _connectSocket() {
+    SocketService.instance.connect(
+      token: ApiService.instance.token,
+      onStatus: (connected) {
+        if (mounted) setState(() => _socketConnected = connected);
+      },
+      onVehicleUpdate: (payload) {
+        final updated = Vehicle.fromJson(payload);
+        if (!mounted) return;
+        setState(() {
+          final idx = _allVehicles.indexWhere((v) => v.id == updated.id);
+          if (idx >= 0) {
+            final next = List<Vehicle>.from(_allVehicles);
+            next[idx] = updated;
+            _allVehicles = next;
+          } else {
+            _allVehicles = [updated, ..._allVehicles];
+          }
+        });
+      },
+      onAlert: (alertMap) {
+        if (!mounted) return;
+        final alert = AlertItem.fromJson(alertMap);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${alert.type}: ${alert.vehiclePlate}')),
+        );
+      },
+    );
   }
 
   Future<void> _loadFromBackend() async {
+    setState(() => _loading = true);
     try {
       final list = await ApiService.instance.fetchVehicles();
       if (mounted) setState(() => _allVehicles = list);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Backend unavailable, showing demo data: $e')),
+        SnackBar(content: Text('Failed to load vehicles: $e'.replaceFirst('Exception: ', ''))),
       );
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   void dispose() {
-    _subscription?.cancel();
     _searchCtrl.dispose();
     SocketService.instance.disconnect();
     super.dispose();
@@ -172,6 +175,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Future<void> _toggleEngineLock(Vehicle vehicle) async {
+    final command = vehicle.engineLocked ? 'unlock' : 'lock';
+    try {
+      final updated = await ApiService.instance.sendCommand(vehicle.id, command);
+      if (!mounted) return;
+      if (updated != null) {
+        setState(() {
+          _allVehicles = _allVehicles
+              .map((v) => v.id == updated.id ? updated : v)
+              .toList();
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${vehicle.plateNumber}: Engine $command sent')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
   void _handleVehicleAction(String action, Vehicle vehicle) {
     switch (action) {
       case 'live_map':
@@ -214,7 +240,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Share link ready: https://maps.google.com/?q=${vehicle.latitude.toStringAsFixed(5)},${vehicle.longitude.toStringAsFixed(5)}',
+              'https://www.google.com/maps/search/?api=1&query=${vehicle.latitude.toStringAsFixed(5)},${vehicle.longitude.toStringAsFixed(5)}',
             ),
           ),
         );
@@ -227,21 +253,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
         break;
       case 'lock':
-        _fleet.toggleEngineLock(vehicle.id);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              vehicle.engineLocked
-                  ? '${vehicle.plateNumber}: Engine unlock command sent'
-                  : '${vehicle.plateNumber}: Engine lock command sent',
-            ),
-          ),
-        );
+        _toggleEngineLock(vehicle);
         break;
     }
   }
 
-  void _navigateFromDrawer(String route) {
+  Future<void> _navigateFromDrawer(String route) async {
     Widget? target;
     switch (route) {
       case 'live_map':
@@ -280,12 +297,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
         break;
     }
     if (target != null) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => target!));
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => target!));
+      if (route == 'new_vehicle' || route == 'settings') {
+        _connectSocket();
+        _loadFromBackend();
+      }
     }
   }
 
   void _logout() {
     SocketService.instance.disconnect();
+    ApiService.instance.clearSession();
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (_) => false,
@@ -299,6 +321,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       drawer: AppDrawer(
         username: widget.username,
+        socketConnected: _socketConnected,
         onNavigate: _navigateFromDrawer,
         onLogout: _logout,
       ),
@@ -326,6 +349,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 20),
               ),
         actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _loadFromBackend,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           IconButton(
             tooltip: 'Search',
             onPressed: () {
@@ -371,36 +399,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           Expanded(
-            child: filtered.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No vehicles match the selected filter.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  )
-                : RefreshIndicator(
-                    onRefresh: () async {
-                      if (!ApiConfig.useMockMode) {
-                        await _loadFromBackend();
-                      } else {
-                        await Future<void>.delayed(
-                          const Duration(milliseconds: 300),
-                        );
-                        setState(() => _allVehicles = _fleet.vehicles);
-                      }
-                    },
-                    child: ListView.builder(
-                      padding: const EdgeInsets.only(top: 4, bottom: 84),
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final vehicle = filtered[index];
-                        return VehicleCard(
-                          vehicle: vehicle,
-                          onTap: () => _openVehicleActions(vehicle),
-                        );
-                      },
-                    ),
-                  ),
+            child: _loading && _allVehicles.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No vehicles found.',
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _loadFromBackend,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.only(top: 4, bottom: 84),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final vehicle = filtered[index];
+                            return VehicleCard(
+                              vehicle: vehicle,
+                              onTap: () => _openVehicleActions(vehicle),
+                            );
+                          },
+                        ),
+                      ),
           ),
         ],
       ),

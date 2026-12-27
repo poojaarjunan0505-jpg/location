@@ -1,6 +1,11 @@
-import { useState } from 'react';
-import { Bell, Download, Mail, Phone, Clock, Plus } from 'lucide-react';
-import { STATUS_META, VEHICLE_TYPES, formatSince } from '../services/fleetStore';
+import { useEffect, useState } from 'react';
+import { Bell, Clock, Download, Mail, Phone, Plus, Trash2 } from 'lucide-react';
+import {
+  STATUS_META,
+  VEHICLE_TYPES,
+  apiFetchReportSummary,
+  formatSince,
+} from '../services/fleetStore';
 
 export function AnalyticsPage({ vehicles, dieselPrice }) {
   const totalKm = vehicles.reduce((s, v) => s + v.todayKm, 0);
@@ -65,43 +70,34 @@ export function AnalyticsPage({ vehicles, dieselPrice }) {
 
 export function NewVehiclePage({ onAdd }) {
   const [form, setForm] = useState({
-    type: 'bus',
-    plateNumber: '',
-    modelName: '',
+    vehicle_type: 'bus',
+    plate_number: '',
+    model_name: '',
     imei: '',
     protocol: 'gt06',
-    speedLimitKmh: 80,
-    driverName: '',
-    driverPhone: '',
+    speed_limit_kmh: 80,
+    mileage_kmpl: 10,
+    driver_name: '',
+    driver_phone: '',
   });
+  const [saving, setSaving] = useState(false);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (!form.plateNumber.trim() || !form.modelName.trim() || form.imei.trim().length < 8) return;
-    onAdd({
-      ...form,
-      id: `v_${Date.now()}`,
-      plateNumber: form.plateNumber.trim().toUpperCase(),
-      speedLimitKmh: Number(form.speedLimitKmh) || 80,
-      mileageKmpl: form.type === 'bus' ? 4.5 : form.type === 'lorry' ? 5.5 : 14,
-      status: 'stopped',
-      latitude: 13.0827,
-      longitude: 80.2707,
-      heading: 0,
-      speedKmh: 0,
-      todayKm: 0,
-      fuelUsedLiters: 0,
-      lastUpdated: Date.now(),
-      statusSince: Date.now(),
-      address: `Awaiting first GPS packet from IMEI ${form.imei.trim()}`,
-      batteryPercent: 100,
-      gsmSignal: 4,
-      satellites: 11,
-      ignitionOn: false,
-      acOn: false,
-      engineLocked: false,
-      color: '#3e1255',
-    });
+    if (!form.plate_number.trim() || !form.model_name.trim() || form.imei.trim().length < 8) return;
+    setSaving(true);
+    try {
+      await onAdd({
+        ...form,
+        plate_number: form.plate_number.trim().toUpperCase(),
+        model_name: form.model_name.trim(),
+        imei: form.imei.trim(),
+        speed_limit_kmh: Number(form.speed_limit_kmh) || 80,
+        mileage_kmpl: Number(form.mileage_kmpl) || 10,
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -112,8 +108,8 @@ export function NewVehiclePage({ onAdd }) {
           <label>Vehicle Type</label>
           <select
             className="form-input"
-            value={form.type}
-            onChange={(e) => setForm({ ...form, type: e.target.value })}
+            value={form.vehicle_type}
+            onChange={(e) => setForm({ ...form, vehicle_type: e.target.value })}
           >
             {VEHICLE_TYPES.map((t) => (
               <option key={t} value={t}>{t.toUpperCase()}</option>
@@ -126,8 +122,8 @@ export function NewVehiclePage({ onAdd }) {
             className="form-input"
             required
             placeholder="TN01AB-1234"
-            value={form.plateNumber}
-            onChange={(e) => setForm({ ...form, plateNumber: e.target.value })}
+            value={form.plate_number}
+            onChange={(e) => setForm({ ...form, plate_number: e.target.value })}
           />
         </div>
         <div className="form-field">
@@ -136,8 +132,8 @@ export function NewVehiclePage({ onAdd }) {
             className="form-input"
             required
             placeholder="Volvo B9R / Ashok Leyland / Dzire"
-            value={form.modelName}
-            onChange={(e) => setForm({ ...form, modelName: e.target.value })}
+            value={form.model_name}
+            onChange={(e) => setForm({ ...form, model_name: e.target.value })}
           />
         </div>
         <div className="form-field">
@@ -164,77 +160,156 @@ export function NewVehiclePage({ onAdd }) {
             <option value="json">Custom JSON over MQTT</option>
           </select>
         </div>
-        <div className="form-field">
-          <label>Overspeed Limit (km/h)</label>
-          <input
-            type="number"
-            className="form-input"
-            value={form.speedLimitKmh}
-            onChange={(e) => setForm({ ...form, speedLimitKmh: e.target.value })}
-          />
+        <div className="btn-pair">
+          <div className="form-field">
+            <label>Overspeed Limit (km/h)</label>
+            <input
+              type="number"
+              className="form-input"
+              value={form.speed_limit_kmh}
+              onChange={(e) => setForm({ ...form, speed_limit_kmh: e.target.value })}
+            />
+          </div>
+          <div className="form-field">
+            <label>Mileage (km / L)</label>
+            <input
+              type="number"
+              step="0.5"
+              className="form-input"
+              value={form.mileage_kmpl}
+              onChange={(e) => setForm({ ...form, mileage_kmpl: e.target.value })}
+            />
+          </div>
         </div>
         <div className="form-field">
           <label>Driver Name</label>
           <input
             className="form-input"
-            value={form.driverName}
-            onChange={(e) => setForm({ ...form, driverName: e.target.value })}
+            value={form.driver_name}
+            onChange={(e) => setForm({ ...form, driver_name: e.target.value })}
           />
         </div>
         <div className="form-field">
           <label>Driver Phone</label>
           <input
             className="form-input"
-            value={form.driverPhone}
-            onChange={(e) => setForm({ ...form, driverPhone: e.target.value })}
+            value={form.driver_phone}
+            onChange={(e) => setForm({ ...form, driver_phone: e.target.value })}
           />
         </div>
-        <button type="submit" className="btn-primary">Save Vehicle</button>
+        <button type="submit" className="btn-primary" disabled={saving}>
+          {saving ? 'Saving to MySQL...' : 'Save Vehicle'}
+        </button>
       </form>
     </div>
   );
 }
 
-export function ReportsPage({ vehicles, onNotify }) {
+export function ReportsPage({ apiBaseUrl, token, onNotify }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiFetchReportSummary(apiBaseUrl, token)
+      .then(setRows)
+      .catch((err) => onNotify(err.message))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiBaseUrl, token]);
+
+  const exportCsv = () => {
+    const header = ['Plate', 'Type', 'Model', 'Today km', 'Fuel L', 'Speed km/h', 'Limit km/h', 'Status'];
+    const lines = [
+      header.join(','),
+      ...rows.map((r) =>
+        [
+          r.plate_number,
+          r.vehicle_type,
+          `"${(r.model_name || '').replace(/"/g, '""')}"`,
+          Number(r.today_km || 0).toFixed(1),
+          Number(r.fuel_used_liters || 0).toFixed(2),
+          Math.round(Number(r.speed_kmh || 0)),
+          Math.round(Number(r.speed_limit_kmh || 80)),
+          r.status || 'stopped',
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gps-track-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify('CSV report downloaded.');
+  };
+
   return (
     <div className="page-pad">
-      {vehicles.map((v) => (
-        <div key={v.id} className="panel-card row-between">
-          <div>
-            <strong>{v.plateNumber} &bull; {v.type.toUpperCase()}</strong>
+      <div className="row-between" style={{ marginBottom: 12 }}>
+        <strong style={{ fontSize: 15 }}>Fleet Summary Report</strong>
+        <button type="button" className="btn-outline" disabled={!rows.length} onClick={exportCsv}>
+          <Download size={16} /> Export CSV
+        </button>
+      </div>
+      {loading ? (
+        <div className="panel-card">Loading report from MySQL...</div>
+      ) : rows.length === 0 ? (
+        <div className="panel-card">No vehicles found.</div>
+      ) : (
+        rows.map((r) => (
+          <div key={r.id} className="panel-card">
+            <strong>{r.plate_number} &bull; {String(r.vehicle_type || '').toUpperCase()}</strong>
             <div style={{ fontSize: 12.5, color: '#6b6575', marginTop: 4 }}>
-              Today: {v.todayKm.toFixed(1)} km &bull; Fuel: {v.fuelUsedLiters.toFixed(2)} L &bull;
-              Speed: {Math.round(v.speedKmh)}/{v.speedLimitKmh} km/h &bull; Since: {formatSince(v.statusSince)}
+              Today: {Number(r.today_km || 0).toFixed(1)} km &bull; Fuel:{' '}
+              {Number(r.fuel_used_liters || 0).toFixed(2)} L &bull; Speed:{' '}
+              {Math.round(Number(r.speed_kmh || 0))}/{Math.round(Number(r.speed_limit_kmh || 80))} km/h
+              {r.status_since ? ` • Since: ${formatSince(new Date(r.status_since).getTime())}` : ''}
             </div>
           </div>
-          <button
-            type="button"
-            className="btn-outline"
-            onClick={() => onNotify(`CSV export connects to GET /api/reports/summary`)}
-          >
-            <Download size={16} /> Export
-          </button>
-        </div>
-      ))}
+        ))
+      )}
     </div>
   );
 }
 
-export function GeofencePage({ geofences, onToggle, onAdd }) {
+export function GeofencePage({ geofences, onToggle, onAdd, onDelete }) {
   const [name, setName] = useState('');
+  const [latitude, setLatitude] = useState('13.0827');
+  const [longitude, setLongitude] = useState('80.2707');
   const [radius, setRadius] = useState(1500);
 
   return (
     <div className="page-pad">
       <div className="panel-card">
         <h3 style={{ margin: '0 0 10px' }}>Add Geofence Zone</h3>
-        <div className="btn-pair">
+        <div className="form-field">
           <input
             className="form-input"
             placeholder="Zone name"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
+        </div>
+        <div className="btn-pair" style={{ marginBottom: 8 }}>
+          <input
+            type="number"
+            step="0.0001"
+            className="form-input"
+            placeholder="Latitude"
+            value={latitude}
+            onChange={(e) => setLatitude(e.target.value)}
+          />
+          <input
+            type="number"
+            step="0.0001"
+            className="form-input"
+            placeholder="Longitude"
+            value={longitude}
+            onChange={(e) => setLongitude(e.target.value)}
+          />
+        </div>
+        <div className="btn-pair">
           <input
             type="number"
             className="form-input"
@@ -242,44 +317,58 @@ export function GeofencePage({ geofences, onToggle, onAdd }) {
             value={radius}
             onChange={(e) => setRadius(e.target.value)}
           />
+          <button
+            type="button"
+            className="btn-primary auto-width"
+            style={{ justifyContent: 'center' }}
+            onClick={() => {
+              if (!name.trim()) return;
+              onAdd({
+                name: name.trim(),
+                latitude: Number(latitude) || 13.0827,
+                longitude: Number(longitude) || 80.2707,
+                radius_meters: Number(radius) || 1500,
+              });
+              setName('');
+            }}
+          >
+            <Plus size={16} /> Create Zone
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn-primary auto-width"
-          style={{ marginTop: 10 }}
-          onClick={() => {
-            if (!name.trim()) return;
-            onAdd({
-              id: `g_${Date.now()}`,
-              name: name.trim(),
-              latitude: 13.0827,
-              longitude: 80.2707,
-              radiusMeters: Number(radius) || 1500,
-              active: true,
-            });
-            setName('');
-          }}
-        >
-          <Plus size={16} /> Create Zone
-        </button>
       </div>
 
-      {geofences.map((z) => (
-        <label key={z.id} className="panel-card row-between" style={{ cursor: 'pointer' }}>
-          <div>
-            <strong>{z.name}</strong>
-            <div style={{ fontSize: 12, color: '#6b6575' }}>
-              Radius: {z.radiusMeters} m &bull; Enter/Exit Alerts
+      {geofences.length === 0 ? (
+        <div className="panel-card">No geofence zones yet.</div>
+      ) : (
+        geofences.map((z) => (
+          <div key={z.id} className="panel-card row-between">
+            <div>
+              <strong>{z.name}</strong>
+              <div style={{ fontSize: 12, color: '#6b6575' }}>
+                {z.latitude.toFixed(4)}, {z.longitude.toFixed(4)} &bull; Radius: {z.radiusMeters} m
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <input
+                type="checkbox"
+                checked={z.active}
+                onChange={() => onToggle(z.id, !z.active)}
+                style={{ width: 18, height: 18, accentColor: '#3e1255' }}
+                aria-label={`Toggle ${z.name}`}
+              />
+              <button
+                type="button"
+                className="btn-outline"
+                style={{ padding: 8 }}
+                aria-label={`Delete ${z.name}`}
+                onClick={() => onDelete(z.id)}
+              >
+                <Trash2 size={15} color="#b3322f" />
+              </button>
             </div>
           </div>
-          <input
-            type="checkbox"
-            checked={z.active}
-            onChange={() => onToggle(z.id)}
-            style={{ width: 18, height: 18, accentColor: '#3e1255' }}
-          />
-        </label>
-      ))}
+        ))
+      )}
     </div>
   );
 }
@@ -287,6 +376,12 @@ export function GeofencePage({ geofences, onToggle, onAdd }) {
 export function FuelPricePage({ dieselPrice, petrolPrice, onSave }) {
   const [diesel, setDiesel] = useState(dieselPrice);
   const [petrol, setPetrol] = useState(petrolPrice);
+
+  useEffect(() => {
+    setDiesel(dieselPrice);
+    setPetrol(petrolPrice);
+  }, [dieselPrice, petrolPrice]);
+
   return (
     <div className="page-pad">
       <div className="panel-card">
@@ -309,28 +404,32 @@ export function FuelPricePage({ dieselPrice, petrolPrice, onSave }) {
 export function AlertsPage({ alerts }) {
   return (
     <div className="page-pad">
-      {alerts.map((a) => (
-        <div key={a.id} className="panel-card" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <span
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: '50%',
-              background: `${a.color}22`,
-              color: a.color,
-              display: 'grid',
-              placeItems: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Bell size={18} />
-          </span>
-          <div>
-            <strong>{a.type} &bull; {a.plate}</strong>
-            <div style={{ fontSize: 12.5, color: '#6b6575' }}>{a.message}</div>
+      {alerts.length === 0 ? (
+        <div className="panel-card">No alerts recorded.</div>
+      ) : (
+        alerts.map((a) => (
+          <div key={a.id} className="panel-card" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <span
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: '50%',
+                background: `${a.color}22`,
+                color: a.color,
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Bell size={18} />
+            </span>
+            <div>
+              <strong>{a.type} &bull; {a.plate}</strong>
+              <div style={{ fontSize: 12.5, color: '#6b6575' }}>{a.message}</div>
+            </div>
           </div>
-        </div>
-      ))}
+        ))
+      )}
     </div>
   );
 }
@@ -358,14 +457,11 @@ export function TicketsPage({ tickets, mode, onCreate, onReply }) {
           type="button"
           className="btn-primary auto-width"
           onClick={() => {
-            if (!subject.trim()) return;
+            if (!subject.trim() || !message.trim()) return;
             onCreate({
-              id: `T-${1050 + tickets.length}`,
               subject: subject.trim(),
-              plate: plate.trim().toUpperCase(),
+              vehicle_plate: plate.trim().toUpperCase(),
               message: message.trim(),
-              status: 'Open',
-              reply: '',
             });
             setSubject('');
             setPlate('');
@@ -379,7 +475,7 @@ export function TicketsPage({ tickets, mode, onCreate, onReply }) {
       {tickets.map((t) => (
         <div key={t.id} className="panel-card">
           <div className="row-between">
-            <strong style={{ color: '#3e1255' }}>{t.id}</strong>
+            <strong style={{ color: '#3e1255' }}>{t.code}</strong>
             <span className="chip">{t.status}</span>
           </div>
           <div style={{ fontWeight: 700, marginTop: 4 }}>{t.subject}</div>
@@ -429,7 +525,7 @@ export function CheckDocPage({ isLicense }) {
         </button>
         {checked && (
           <div className="demo-pill">
-            Connect your Parivahan / Vahan API key in the Node.js backend to retrieve live {isLicense ? 'license' : 'RC'} records.
+            Connect your Parivahan / Vahan verification API key in the Node.js backend to retrieve live {isLicense ? 'license' : 'RC'} records.
           </div>
         )}
       </div>
@@ -437,32 +533,35 @@ export function CheckDocPage({ isLicense }) {
   );
 }
 
-export function SettingsPage({ mockMode, apiBaseUrl, onSave }) {
-  const [mock, setMock] = useState(mockMode);
+export function SettingsPage({ apiBaseUrl, socketUrl, socketConnected, onSave }) {
   const [url, setUrl] = useState(apiBaseUrl);
+  const [wsUrl, setWsUrl] = useState(socketUrl);
   return (
     <div className="page-pad">
       <div className="panel-card">
-        <label className="row-between" style={{ marginBottom: 14, cursor: 'pointer' }}>
-          <div>
-            <strong>Use Demo / Simulated GPS Mode</strong>
-            <div style={{ fontSize: 12, color: '#6b6575' }}>
-              Turn off once your Node.js + MySQL + MQTT backend is running
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={mock}
-            onChange={(e) => setMock(e.target.checked)}
-            style={{ width: 18, height: 18, accentColor: '#3e1255' }}
-          />
-        </label>
+        <div className="row-between" style={{ marginBottom: 14 }}>
+          <strong>Realtime Socket.IO Status</strong>
+          <span
+            className="chip"
+            style={{
+              background: socketConnected ? '#e6f4ea' : '#fdecea',
+              color: socketConnected ? '#1e8e3e' : '#b3322f',
+              borderColor: 'transparent',
+            }}
+          >
+            {socketConnected ? 'Connected' : 'Disconnected'}
+          </span>
+        </div>
         <div className="form-field">
           <label>Backend API Base URL</label>
           <input className="form-input" value={url} onChange={(e) => setUrl(e.target.value)} />
         </div>
-        <button type="button" className="btn-primary" onClick={() => onSave(mock, url.trim())}>
-          Save Settings
+        <div className="form-field">
+          <label>Socket.IO Server URL</label>
+          <input className="form-input" value={wsUrl} onChange={(e) => setWsUrl(e.target.value)} />
+        </div>
+        <button type="button" className="btn-primary" onClick={() => onSave(url.trim(), wsUrl.trim())}>
+          Save Server Settings
         </button>
       </div>
     </div>

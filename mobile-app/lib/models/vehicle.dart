@@ -20,6 +20,8 @@ extension VehicleTypeExt on VehicleType {
     }
   }
 
+  String get apiValue => name;
+
   IconData get icon {
     switch (this) {
       case VehicleType.bus:
@@ -32,6 +34,21 @@ extension VehicleTypeExt on VehicleType {
         return Icons.airport_shuttle_rounded;
       case VehicleType.bike:
         return Icons.two_wheeler_rounded;
+    }
+  }
+
+  int get defaultColorHex {
+    switch (this) {
+      case VehicleType.bus:
+        return 0xFF1E88E5;
+      case VehicleType.lorry:
+        return 0xFFE65100;
+      case VehicleType.car:
+        return 0xFFD93832;
+      case VehicleType.van:
+        return 0xFF6A1B9A;
+      case VehicleType.bike:
+        return 0xFF00838F;
     }
   }
 
@@ -115,6 +132,18 @@ extension VehicleStatusExt on VehicleStatus {
   }
 }
 
+double _toDouble(dynamic value, [double fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is num) return value.toDouble();
+  return double.tryParse('$value') ?? fallback;
+}
+
+int _toInt(dynamic value, [int fallback = 0]) {
+  if (value == null) return fallback;
+  if (value is num) return value.toInt();
+  return int.tryParse('$value') ?? fallback;
+}
+
 class GpsPoint {
   const GpsPoint({
     required this.latitude,
@@ -134,13 +163,14 @@ class GpsPoint {
 
   factory GpsPoint.fromJson(Map<String, dynamic> json) {
     return GpsPoint(
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
-      speedKmh: (json['speed_kmh'] ?? json['speedKmh'] ?? 0).toDouble(),
-      heading: (json['heading'] ?? 0).toDouble(),
+      latitude: _toDouble(json['latitude']),
+      longitude: _toDouble(json['longitude']),
+      speedKmh: _toDouble(json['speed_kmh'] ?? json['speedKmh']),
+      heading: _toDouble(json['heading']),
       ignition: json['ignition'] == true || json['ignition'] == 1,
-      timestamp: DateTime.tryParse('${json['recorded_at'] ?? json['timestamp']}') ??
-          DateTime.now(),
+      timestamp:
+          DateTime.tryParse('${json['recorded_at'] ?? json['timestamp']}') ??
+              DateTime.now(),
     );
   }
 }
@@ -195,7 +225,7 @@ class Vehicle {
   final DateTime statusSince;
   final String address;
   final int batteryPercent;
-  final int gsmSignal; // 0..4
+  final int gsmSignal;
   final int satellites;
   final bool ignitionOn;
   final bool acOn;
@@ -216,84 +246,37 @@ class Vehicle {
     return '${mins}m';
   }
 
-  Vehicle copyWith({
-    VehicleStatus? status,
-    double? latitude,
-    double? longitude,
-    double? heading,
-    double? speedKmh,
-    double? todayKm,
-    double? fuelUsedLiters,
-    DateTime? lastUpdated,
-    DateTime? statusSince,
-    String? address,
-    int? batteryPercent,
-    int? gsmSignal,
-    int? satellites,
-    bool? ignitionOn,
-    bool? acOn,
-    bool? engineLocked,
-  }) {
-    return Vehicle(
-      id: id,
-      plateNumber: plateNumber,
-      modelName: modelName,
-      type: type,
-      imei: imei,
-      protocol: protocol,
-      status: status ?? this.status,
-      latitude: latitude ?? this.latitude,
-      longitude: longitude ?? this.longitude,
-      heading: heading ?? this.heading,
-      speedKmh: speedKmh ?? this.speedKmh,
-      speedLimitKmh: speedLimitKmh,
-      todayKm: todayKm ?? this.todayKm,
-      fuelUsedLiters: fuelUsedLiters ?? this.fuelUsedLiters,
-      mileageKmPerLiter: mileageKmPerLiter,
-      lastUpdated: lastUpdated ?? this.lastUpdated,
-      statusSince: statusSince ?? this.statusSince,
-      address: address ?? this.address,
-      batteryPercent: batteryPercent ?? this.batteryPercent,
-      gsmSignal: gsmSignal ?? this.gsmSignal,
-      satellites: satellites ?? this.satellites,
-      ignitionOn: ignitionOn ?? this.ignitionOn,
-      acOn: acOn ?? this.acOn,
-      engineLocked: engineLocked ?? this.engineLocked,
-      driverName: driverName,
-      driverPhone: driverPhone,
-      colorHex: colorHex,
-    );
-  }
-
   factory Vehicle.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now();
+    final type = VehicleTypeExt.fromString('${json['vehicle_type'] ?? json['type']}');
     return Vehicle(
       id: '${json['id']}',
       plateNumber: '${json['plate_number'] ?? json['plateNumber'] ?? 'UNKNOWN'}',
       modelName: '${json['model_name'] ?? json['modelName'] ?? ''}',
-      type: VehicleTypeExt.fromString('${json['vehicle_type'] ?? json['type']}'),
+      type: type,
       imei: '${json['imei'] ?? ''}',
       protocol: '${json['protocol'] ?? 'gt06'}',
       status: VehicleStatusExt.fromString('${json['status']}'),
-      latitude: (json['latitude'] ?? 13.0827).toDouble(),
-      longitude: (json['longitude'] ?? 80.2707).toDouble(),
-      heading: (json['heading'] ?? 0).toDouble(),
-      speedKmh: (json['speed_kmh'] ?? 0).toDouble(),
-      speedLimitKmh: (json['speed_limit_kmh'] ?? 80).toDouble(),
-      todayKm: (json['today_km'] ?? 0).toDouble(),
-      fuelUsedLiters: (json['fuel_used_liters'] ?? 0).toDouble(),
-      mileageKmPerLiter: (json['mileage_kmpl'] ?? 10).toDouble(),
+      latitude: _toDouble(json['latitude'], 13.0827),
+      longitude: _toDouble(json['longitude'], 80.2707),
+      heading: _toDouble(json['heading']),
+      speedKmh: _toDouble(json['speed_kmh']),
+      speedLimitKmh: _toDouble(json['speed_limit_kmh'], 80),
+      todayKm: _toDouble(json['today_km']),
+      fuelUsedLiters: _toDouble(json['fuel_used_liters']),
+      mileageKmPerLiter: _toDouble(json['mileage_kmpl'], 10),
       lastUpdated: DateTime.tryParse('${json['last_updated']}') ?? now,
       statusSince: DateTime.tryParse('${json['status_since']}') ?? now,
-      address: '${json['address'] ?? 'Address pending...'}',
-      batteryPercent: (json['battery_percent'] ?? 80) as int,
-      gsmSignal: (json['gsm_signal'] ?? 3) as int,
-      satellites: (json['satellites'] ?? 10) as int,
+      address: '${json['address'] ?? 'Awaiting first GPS packet...'}',
+      batteryPercent: _toInt(json['battery_percent'], 100),
+      gsmSignal: _toInt(json['gsm_signal'], 3),
+      satellites: _toInt(json['satellites'], 0),
       ignitionOn: json['ignition_on'] == true || json['ignition_on'] == 1,
       acOn: json['ac_on'] == true || json['ac_on'] == 1,
       engineLocked: json['engine_locked'] == true || json['engine_locked'] == 1,
       driverName: '${json['driver_name'] ?? 'Unassigned'}',
       driverPhone: '${json['driver_phone'] ?? ''}',
+      colorHex: type.defaultColorHex,
     );
   }
 }
@@ -318,6 +301,19 @@ class GeofenceZone {
   final bool notifyEnter;
   final bool notifyExit;
   bool active;
+
+  factory GeofenceZone.fromJson(Map<String, dynamic> json) {
+    return GeofenceZone(
+      id: '${json['id']}',
+      name: '${json['name'] ?? ''}',
+      latitude: _toDouble(json['latitude'], 13.0827),
+      longitude: _toDouble(json['longitude'], 80.2707),
+      radiusMeters: _toDouble(json['radius_meters'], 1500),
+      notifyEnter: json['notify_enter'] == true || json['notify_enter'] == 1,
+      notifyExit: json['notify_exit'] == true || json['notify_exit'] == 1,
+      active: json['active'] == true || json['active'] == 1,
+    );
+  }
 }
 
 class AlertItem {
@@ -336,6 +332,42 @@ class AlertItem {
   final String message;
   final DateTime timestamp;
   final Color severityColor;
+
+  static Color _colorForType(String raw) {
+    switch (raw.toLowerCase()) {
+      case 'overspeed':
+        return AppColors.statusOverspeed;
+      case 'idle':
+        return AppColors.statusIdle;
+      case 'low_battery':
+        return AppColors.statusStopped;
+      case 'engine_lock':
+        return AppColors.primaryLight;
+      case 'engine_unlock':
+      case 'geofence_enter':
+        return AppColors.statusRunning;
+      default:
+        return AppColors.statusAll;
+    }
+  }
+
+  factory AlertItem.fromJson(Map<String, dynamic> json) {
+    final rawType = '${json['alert_type'] ?? 'alert'}';
+    final label = rawType
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+    return AlertItem(
+      id: '${json['id'] ?? DateTime.now().millisecondsSinceEpoch}',
+      vehiclePlate: '${json['plate_number'] ?? ''}',
+      type: label,
+      message: '${json['message'] ?? ''}',
+      timestamp: DateTime.tryParse('${json['created_at']}') ?? DateTime.now(),
+      severityColor: _colorForType(rawType),
+    );
+  }
 }
 
 class TicketItem {
@@ -356,4 +388,19 @@ class TicketItem {
   String status;
   final DateTime createdAt;
   String? reply;
+
+  factory TicketItem.fromJson(Map<String, dynamic> json) {
+    final rawStatus = '${json['status'] ?? 'open'}'.toLowerCase();
+    return TicketItem(
+      id: '${json['id']}',
+      subject: '${json['subject'] ?? ''}',
+      vehiclePlate: '${json['vehicle_plate'] ?? ''}',
+      message: '${json['message'] ?? ''}',
+      status: rawStatus.isEmpty
+          ? 'Open'
+          : '${rawStatus[0].toUpperCase()}${rawStatus.substring(1)}',
+      createdAt: DateTime.tryParse('${json['created_at']}') ?? DateTime.now(),
+      reply: json['reply'] == null ? null : '${json['reply']}',
+    );
+  }
 }

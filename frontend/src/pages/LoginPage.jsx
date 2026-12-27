@@ -1,38 +1,59 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Phone, User } from 'lucide-react';
 import { API_CONFIG } from '../config/apiConfig';
-import { apiLogin } from '../services/fleetStore';
+import { apiLogin, apiRegister } from '../services/fleetStore';
 
-export default function LoginPage({ mockMode, apiBaseUrl, onLogin }) {
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+export default function LoginPage({ apiBaseUrl, onLogin }) {
+  const [isRegister, setIsRegister] = useState(false);
+  const [username, setUsername] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setInfo('');
+
     if (!username.trim() || !password) {
       setError('Please enter both username and password.');
       return;
     }
+
     setLoading(true);
     try {
-      if (mockMode) {
-        await new Promise((r) => setTimeout(r, 250));
-        onLogin({ username: username.trim(), token: 'demo-token', remember });
-      } else {
-        const res = await apiLogin(apiBaseUrl, username.trim(), password);
-        onLogin({
-          username: res.user?.username || username.trim(),
-          token: res.token,
-          remember,
+      if (isRegister) {
+        if (!fullName.trim()) {
+          setError('Please enter your full name.');
+          setLoading(false);
+          return;
+        }
+        await apiRegister(apiBaseUrl, {
+          username: username.trim(),
+          password,
+          full_name: fullName.trim(),
+          phone: phone.trim() || undefined,
         });
+        setInfo('Account created! Sign in with your username and password.');
+        setIsRegister(false);
+        return;
       }
+
+      const res = await apiLogin(apiBaseUrl, username.trim(), password);
+      onLogin({
+        username: res.user?.username || username.trim(),
+        fullName: res.user?.full_name || username.trim(),
+        role: res.user?.role || 'client',
+        token: res.token,
+        remember,
+      });
     } catch (err) {
-      setError(err.message || 'Login failed');
+      setError(err.message || 'Unable to connect to backend API.');
     } finally {
       setLoading(false);
     }
@@ -47,7 +68,47 @@ export default function LoginPage({ mockMode, apiBaseUrl, onLogin }) {
           <h1 className="login-title">{API_CONFIG.appName}</h1>
           <p className="login-subtitle">Fleet &amp; Vehicle GPS Tracking</p>
 
-          {error && <div className="error-banner" role="alert">{error}</div>}
+          {error && (
+            <div className="error-banner" role="alert">
+              {error}
+            </div>
+          )}
+          {info && (
+            <div className="demo-pill" role="status" style={{ marginTop: 0, marginBottom: 12 }}>
+              {info}
+            </div>
+          )}
+
+          {isRegister && (
+            <>
+              <div className="input-group">
+                <span className="input-icon">
+                  <User size={18} />
+                </span>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="Full Name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  aria-label="Full Name"
+                />
+              </div>
+              <div className="input-group">
+                <span className="input-icon">
+                  <Phone size={18} />
+                </span>
+                <input
+                  type="tel"
+                  className="input-field"
+                  placeholder="Phone (optional)"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  aria-label="Phone"
+                />
+              </div>
+            </>
+          )}
 
           <div className="input-group">
             <span className="input-icon">
@@ -72,7 +133,7 @@ export default function LoginPage({ mockMode, apiBaseUrl, onLogin }) {
               type={showPass ? 'text' : 'password'}
               className="input-field"
               placeholder="Password"
-              autoComplete="current-password"
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               aria-label="Password"
@@ -87,24 +148,41 @@ export default function LoginPage({ mockMode, apiBaseUrl, onLogin }) {
             </button>
           </div>
 
-          <label className="remember-row">
-            <input
-              type="checkbox"
-              checked={remember}
-              onChange={(e) => setRemember(e.target.checked)}
-            />
-            <span>Remember me</span>
-          </label>
+          {!isRegister && (
+            <label className="remember-row">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              <span>Remember me</span>
+            </label>
+          )}
 
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? 'Signing in...' : 'Login'}
+            {loading
+              ? isRegister
+                ? 'Creating account...'
+                : 'Signing in...'
+              : isRegister
+                ? 'Create Account'
+                : 'Login'}
           </button>
 
-          <div className="demo-pill">
-            {mockMode
-              ? 'Demo mode active — live Bus, Lorry, Car, Van & Bike simulation'
-              : `Live backend: ${apiBaseUrl}`}
-          </div>
+          <button
+            type="button"
+            className="btn-outline"
+            style={{ width: '100%', marginTop: 10 }}
+            onClick={() => {
+              setIsRegister((v) => !v);
+              setError('');
+              setInfo('');
+            }}
+          >
+            {isRegister ? 'Back to Login' : 'Create New Account'}
+          </button>
+
+          <div className="demo-pill">API: {apiBaseUrl}</div>
         </form>
       </div>
     </main>

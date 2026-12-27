@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/config/api_config.dart';
 import '../core/theme/app_theme.dart';
 import '../services/api_service.dart';
-import '../services/mock_fleet_service.dart';
 import 'dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -15,8 +14,11 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _usernameCtrl = TextEditingController(text: 'admin');
-  final _passwordCtrl = TextEditingController(text: 'admin123');
+  final _usernameCtrl = TextEditingController();
+  final _fullNameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  bool _isRegister = false;
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _loading = false;
@@ -24,6 +26,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _usernameCtrl.dispose();
+    _fullNameCtrl.dispose();
+    _phoneCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
@@ -36,24 +40,32 @@ class _LoginScreenState extends State<LoginScreen> {
       final username = _usernameCtrl.text.trim();
       final password = _passwordCtrl.text;
 
-      if (ApiConfig.useMockMode) {
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        MockFleetService.instance.currentUser = username;
-      } else {
-        await ApiService.instance.login(username, password);
-        MockFleetService.instance.currentUser = username;
+      if (_isRegister) {
+        await ApiService.instance.register(
+          username: username,
+          password: password,
+          fullName: _fullNameCtrl.text.trim(),
+          phone: _phoneCtrl.text.trim(),
+        );
+        if (!mounted) return;
+        setState(() => _isRegister = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Account created! Please sign in.')),
+        );
+        return;
       }
 
+      await ApiService.instance.login(username, password);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => DashboardScreen(username: username),
+          builder: (_) => DashboardScreen(username: ApiService.instance.currentUser),
         ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Login failed: $e')),
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
       );
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -124,7 +136,37 @@ class _LoginScreenState extends State<LoginScreen> {
                             color: Colors.grey.shade600,
                           ),
                         ),
-                        const SizedBox(height: 36),
+                        const SizedBox(height: 32),
+                        if (_isRegister) ...[
+                          TextFormField(
+                            controller: _fullNameCtrl,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              hintText: 'Full Name',
+                              prefixIcon: Icon(
+                                Icons.badge_rounded,
+                                color: Color(0xFF9A95A2),
+                              ),
+                            ),
+                            validator: (v) => _isRegister && (v == null || v.trim().isEmpty)
+                                ? 'Enter full name'
+                                : null,
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _phoneCtrl,
+                            keyboardType: TextInputType.phone,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              hintText: 'Phone (optional)',
+                              prefixIcon: Icon(
+                                Icons.phone_rounded,
+                                color: Color(0xFF9A95A2),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
                         TextFormField(
                           controller: _usernameCtrl,
                           textInputAction: TextInputAction.next,
@@ -165,25 +207,27 @@ class _LoginScreenState extends State<LoginScreen> {
                           validator: (v) =>
                               (v == null || v.isEmpty) ? 'Enter password' : null,
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Checkbox(
-                              value: _rememberMe,
-                              activeColor: AppColors.primary,
-                              onChanged: (v) =>
-                                  setState(() => _rememberMe = v ?? false),
-                            ),
-                            const Text(
-                              'Remember me',
-                              style: TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 13.5,
+                        if (!_isRegister) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Checkbox(
+                                value: _rememberMe,
+                                activeColor: AppColors.primary,
+                                onChanged: (v) =>
+                                    setState(() => _rememberMe = v ?? false),
                               ),
-                            ),
-                          ],
-                        ),
+                              const Text(
+                                'Remember me',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         SizedBox(
                           width: double.infinity,
@@ -212,9 +256,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Text(
-                                      'Login',
-                                      style: TextStyle(
+                                  : Text(
+                                      _isRegister ? 'Create Account' : 'Login',
+                                      style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -222,7 +266,18 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            onPressed: () =>
+                                setState(() => _isRegister = !_isRegister),
+                            child: Text(
+                              _isRegister ? 'Back to Login' : 'Create New Account',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
@@ -233,9 +288,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            ApiConfig.useMockMode
-                                ? 'Demo mode active — live Bus, Lorry, Car, Van & Bike simulation'
-                                : 'Connected to ${ApiConfig.baseUrl}',
+                            'API: ${ApiConfig.baseUrl}',
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontSize: 11.5,

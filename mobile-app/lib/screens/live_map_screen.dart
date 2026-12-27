@@ -1,19 +1,18 @@
-import 'dart:async';
-
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
+import '../services/api_service.dart';
 import '../services/external_map_launcher.dart';
-import '../services/mock_fleet_service.dart';
+import '../services/socket_service.dart';
 import 'history_playback_screen.dart';
 
 enum MapLayerMode { hybrid, satellite, street }
 
 /// Free live Satellite / Hybrid / Street map (flutter_map + Esri World Imagery / OSM)
-/// paired with one-tap Google Maps, Navigate, and Street View buttons (no API key needed).
+/// connected directly to backend REST APIs and real-time Socket.IO updates.
 class LiveMapScreen extends StatefulWidget {
   const LiveMapScreen({super.key, this.initialVehicleId});
 
@@ -24,42 +23,94 @@ class LiveMapScreen extends StatefulWidget {
 }
 
 class _LiveMapScreenState extends State<LiveMapScreen> {
-  final _fleet = MockFleetService.instance;
   final _mapController = MapController();
 
-  StreamSubscription<List<Vehicle>>? _sub;
-  late List<Vehicle> _vehicles;
+  List<Vehicle> _vehicles = [];
+  List<GeofenceZone> _geofences = [];
+  final Map<String, List<LatLng>> _trails = {};
   String? _selectedId;
   bool _showGeofences = true;
   bool _followSelected = false;
+  bool _loading = true;
   MapLayerMode _layerMode = MapLayerMode.hybrid;
 
   @override
   void initState() {
     super.initState();
-    _fleet.ensureInitialized();
-    _vehicles = _fleet.vehicles;
-    _selectedId = widget.initialVehicleId ??
-        (_vehicles.isNotEmpty ? _vehicles.first.id : null);
-
-    _sub = _fleet.vehiclesStream.listen((list) {
-      if (!mounted) return;
-      setState(() => _vehicles = list);
-      if (_followSelected) {
-        final v = _selectedVehicle;
-        if (v != null) {
+    _loadData();
+    SocketService.instance.connect(
+      token: ApiService.instance.token,
+      onVehicleUpdate: (payload) {
+        final updated = Vehicle.fromJson(payload);
+        if (!mounted) return;
+        setState(() {
+          final idx = _vehicles.indexWhere((v) => v.id == updated.id);
+          if (idx >= 0) {
+            _vehicles[idx] = updated;
+          } else {
+            _vehicles = [updated, ..._vehicles];
+          }
+          final trail = _trails.putIfAbsent(updated.id, () => []);
+          trail.add(LatLng(updated.latitude, updated.longitude));
+          if (trail.length > 80) trail.removeAt(0);
+        });
+        if (_followSelected && updated.id == _selectedId) {
           _mapController.move(
-            LatLng(v.latitude, v.longitude),
+            LatLng(updated.latitude, updated.longitude),
             _mapController.camera.zoom,
           );
         }
+      },
+    );
+  }
+
+  Future<void> _loadData() async {
+    try {
+      final results = await Future.wait([
+        ApiService.instance.fetchVehicles(),
+        ApiService.instance.fetchGeofences(),
+      ]);
+      final vList = results[0] as List<Vehicle>;
+      final gList = results[1] as List<GeofenceZone>;
+      if (!mounted) return;
+      setState(() {
+        _vehicles = vList;
+        _geofences = gList;
+        _selectedId = widget.initialVehicleId ??
+            (_vehicles.isNotEmpty ? _vehicles.first.id : null);
+      });
+      final selected = _selectedVehicle;
+      if (selected != null) {
+        _loadTrail(selected.id);
+        _mapController.move(
+          LatLng(selected.latitude, selected.longitude),
+          widget.initialVehicleId != null ? 15.0 : 11.2,
+        );
       }
-    });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadTrail(String vehicleId) async {
+    try {
+      final pts = await ApiService.instance.fetchHistory(vehicleId);
+      if (!mounted) return;
+      setState(() {
+        _trails[vehicleId] = pts.map((p) => LatLng(p.latitude, p.longitude)).toList();
+      });
+    } catch (_) {
+      // Ignore trail load error if no history yet
+    }
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
     _mapController.dispose();
     super.dispose();
   }
@@ -117,6 +168,27 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     }
   }
 
+  Future<void> _toggleEngineLock(Vehicle v) async {
+    final cmd = v.engineLocked ? 'unlock' : 'lock';
+    try {
+      final updated = await ApiService.instance.sendCommand(v.id, cmd);
+      if (!mounted) return;
+      if (updated != null) {
+        setState(() {
+          _vehicles = _vehicles.map((x) => x.id == updated.id ? updated : x).toList();
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${v.plateNumber}: Engine $cmd sent')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))),
+      );
+    }
+  }
+
   List<Widget> _buildTileLayers() {
     if (_layerMode == MapLayerMode.street) {
       return [
@@ -158,13 +230,8 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     final initialCenter = selected != null
         ? LatLng(selected.latitude, selected.longitude)
         : const LatLng(13.0620, 80.2190);
-    final geofences = _fleet.geofences.where((g) => g.active).toList();
-    final trailPoints = selected != null
-        ? _fleet
-            .historyFor(selected.id)
-            .map((p) => LatLng(p.latitude, p.longitude))
-            .toList()
-        : const <LatLng>[];
+    final activeGeofences = _geofences.where((g) => g.active).toList();
+    final trailPoints = selected != null ? (_trails[selected.id] ?? const <LatLng>[]) : const <LatLng>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -201,9 +268,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ),
             children: [
               ..._buildTileLayers(),
-              if (_showGeofences && geofences.isNotEmpty)
+              if (_showGeofences && activeGeofences.isNotEmpty)
                 CircleLayer(
-                  circles: geofences
+                  circles: activeGeofences
                       .map(
                         (z) => CircleMarker(
                           point: LatLng(z.latitude, z.longitude),
@@ -237,6 +304,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                     child: GestureDetector(
                       onTap: () {
                         setState(() => _selectedId = v.id);
+                        _loadTrail(v.id);
                         _centerOnVehicle(
                           v,
                           zoom: _mapController.camera.zoom.clamp(13.0, 18.0),
@@ -270,7 +338,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ],
           ),
 
-          // Layer selector pill (top-left)
+          if (_loading)
+            const Center(child: CircularProgressIndicator()),
+
           Positioned(
             top: 12,
             left: 12,
@@ -310,7 +380,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ),
           ),
 
-          // Map controls (top-right)
           Positioned(
             top: 12,
             right: 12,
@@ -351,7 +420,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ),
           ),
 
-          // Selected vehicle live card with one-tap Google Maps launchers
           if (selected != null)
             Positioned(
               left: 12,
@@ -439,7 +507,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      // Row 1: Free Google Maps app launchers (no API key needed)
                       Row(
                         children: [
                           Expanded(
@@ -483,7 +550,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      // Row 2: History & Engine Lock
                       Row(
                         children: [
                           Expanded(
@@ -510,8 +576,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                     : AppColors.primary,
                                 foregroundColor: Colors.white,
                               ),
-                              onPressed: () =>
-                                  _fleet.toggleEngineLock(selected.id),
+                              onPressed: () => _toggleEngineLock(selected),
                               icon: Icon(
                                 selected.engineLocked
                                     ? Icons.lock_open_rounded

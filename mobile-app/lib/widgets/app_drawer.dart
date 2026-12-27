@@ -7,11 +7,13 @@ class AppDrawer extends StatefulWidget {
   const AppDrawer({
     super.key,
     required this.username,
+    required this.socketConnected,
     required this.onNavigate,
     required this.onLogout,
   });
 
   final String username;
+  final bool socketConnected;
   final ValueChanged<String> onNavigate;
   final VoidCallback onLogout;
 
@@ -139,10 +141,13 @@ class _AppDrawerState extends State<AppDrawer> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              'v ${ApiConfig.appVersion}  •  ${ApiConfig.useMockMode ? 'Demo Mode' : 'Live Mode'}',
-              style: const TextStyle(
-                color: AppColors.textSecondary,
+              'v ${ApiConfig.appVersion}  •  ${widget.socketConnected ? 'Live Connected' : 'Connecting...'}',
+              style: TextStyle(
+                color: widget.socketConnected
+                    ? const Color(0xFF28A745)
+                    : AppColors.textSecondary,
                 fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
