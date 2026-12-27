@@ -17,31 +17,30 @@ migrate_working_dir/
 *.iml
 *.ipr
 *.iws
-.idea/
-.vscode/
+**/.idea/
+**/.vscode/
 
-# Flutter / Dart generated files
-.dart_tool/
-.packages
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-build/
-coverage/
-doc/api/
+# Flutter / Dart generated files (mobile-app/)
+**/.dart_tool/
+**/.packages
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
+mobile-app/build/
+**/coverage/
 **/doc/api/
 *.dill
 app.*.symbols
 app.*.map.json
 
 # Android local / generated / signing secrets
-android/.gradle/
-android/local.properties
-android/key.properties
-android/app/debug/
-android/app/profile/
-android/app/release/
+mobile-app/android/.gradle/
+mobile-app/android/local.properties
+mobile-app/android/key.properties
+mobile-app/android/app/debug/
+mobile-app/android/app/profile/
+mobile-app/android/app/release/
 *.jks
 *.keystore
 *.p12
@@ -49,21 +48,23 @@ android/app/release/
 *.key
 
 # iOS / macOS / Linux / Windows ephemeral files
-ios/Flutter/.last_build_id
-ios/Flutter/Generated.xcconfig
-ios/Flutter/flutter_export_environment.sh
-ios/Flutter/ephemeral/
-ios/Runner/GeneratedPluginRegistrant.*
-ios/Pods/
-macos/Flutter/ephemeral/
-macos/Flutter/Flutter-Generated.xcconfig
-macos/Flutter/flutter_export_environment.sh
-linux/flutter/ephemeral/
-windows/flutter/ephemeral/
+mobile-app/ios/Flutter/.last_build_id
+mobile-app/ios/Flutter/Generated.xcconfig
+mobile-app/ios/Flutter/flutter_export_environment.sh
+mobile-app/ios/Flutter/ephemeral/
+mobile-app/ios/Runner/GeneratedPluginRegistrant.*
+mobile-app/ios/Pods/
+mobile-app/macos/Flutter/ephemeral/
+mobile-app/macos/Flutter/Flutter-Generated.xcconfig
+mobile-app/macos/Flutter/flutter_export_environment.sh
+mobile-app/linux/flutter/ephemeral/
+mobile-app/windows/flutter/ephemeral/
 
-# Node.js backend generated files
-node_modules/
+# Node.js / React frontend generated files
 **/node_modules/
+frontend/dist/
+frontend/android/
+frontend/ios/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -74,6 +75,7 @@ backend/logs/
 .env.*
 !.env.example
 !backend/.env.example
+!frontend/.env.example
 secrets/
 *.secret
 

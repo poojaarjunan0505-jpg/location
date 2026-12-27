@@ -1,0 +1,15 @@
+{
+  "appId": "com.gpstrack.app",
+  "appName": "GPS Track",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#3E1255",
+      "showSpinner": false
+    }
+  }
+}

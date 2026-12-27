@@ -1,0 +1,27 @@
+{
+  "name": "gps-track-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Mobile-first React + Vite GPS vehicle tracking web app (PWA + Capacitor Android/iOS ready)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "cap:init": "npx cap init \"GPS Track\" \"com.gpstrack.app\" --web-dir dist",
+    "cap:add:android": "npx cap add android",
+    "cap:add:ios": "npx cap add ios",
+    "cap:sync": "npm run build && npx cap sync"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.5"
+  }
+}

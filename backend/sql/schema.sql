@@ -123,9 +123,9 @@ CREATE TABLE IF NOT EXISTS device_commands (
 INSERT IGNORE INTO fuel_prices (id, diesel_price, petrol_price) VALUES (1, 92.40, 100.75);
 
 -- Seed demo admin user (password: admin123 — change in production!)
--- Hash generated for "admin123" using bcrypt cost 10
+-- Hash generated for "admin123" using bcryptjs cost 10
 INSERT IGNORE INTO users (id, username, password_hash, full_name, role, phone)
-VALUES (1, 'admin', '$2a$10$wX5k2m4M1iQ1H4j8r7R2Xe0G0e3vQJvF4X8xM8w7J4l9k5yQ6tC7u', 'Fleet Admin', 'admin', '+91 90000 00000');
+VALUES (1, 'admin', '$2a$10$JF5gYdtsI5ZJgIHv7VfcruPxbHjhONdAI5bkkPkvsY95J7u1Z1cxK', 'Fleet Admin', 'admin', '+91 90000 00000');
 
 -- Seed sample Bus, Lorry, Car, Van, Bike
 INSERT IGNORE INTO vehicles (id, owner_id, plate_number, model_name, vehicle_type, imei, protocol, speed_limit_kmh, mileage_kmpl, driver_name, driver_phone) VALUES

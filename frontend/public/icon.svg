@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#240933" />
+      <stop offset="55%" stop-color="#3E1255" />
+      <stop offset="100%" stop-color="#5E237B" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)" />
+  <text
+    x="64"
+    y="78"
+    font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    font-size="48"
+    font-weight="800"
+    letter-spacing="2"
+    text-anchor="middle"
+    fill="#ffffff"
+  >GT</text>
+</svg>
