@@ -53,7 +53,7 @@ class ApiService {
     required String username,
     required String password,
     required String fullName,
-    String? phone,
+    required String phone,
   }) async {
     final res = await http.post(
       Uri.parse('${ApiConfig.baseUrl}/auth/register'),
@@ -62,7 +62,7 @@ class ApiService {
         'username': username,
         'password': password,
         'full_name': fullName,
-        if (phone != null && phone.isNotEmpty) 'phone': phone,
+        'phone': phone,
       }),
     );
     return _decodeOrThrow(res);

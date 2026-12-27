@@ -40,19 +40,62 @@ router.post('/login', async (req, res) => {
   }
 });
 
+function normalizePhone(raw) {
+  const trimmed = String(raw || '').trim();
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  return (hasPlus ? '+' : '') + digits;
+}
+
 router.post('/register', async (req, res) => {
   try {
     const { username, password, full_name, phone } = req.body;
-    if (!username || !password || !full_name) {
-      return res.status(400).json({ message: 'username, password, and full_name are required' });
+    const cleanUsername = String(username || '').trim();
+    const cleanName = String(full_name || '').trim();
+    const cleanPhone = normalizePhone(phone);
+    const digitsOnly = cleanPhone.replace(/\D/g, '');
+
+    if (!cleanUsername || !password || !cleanName || !cleanPhone) {
+      return res.status(400).json({
+        message: 'Username, password, full name, and phone number are required',
+      });
     }
+    if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+      return res.status(400).json({
+        message: 'Enter a valid phone number (10 to 15 digits)',
+      });
+    }
+
+    const [existingUsers] = await pool.query(
+      'SELECT username, phone FROM users WHERE username = ? OR phone = ? LIMIT 1',
+      [cleanUsername, cleanPhone]
+    );
+    if (existingUsers.length > 0) {
+      const existing = existingUsers[0];
+      if (existing.username.toLowerCase() === cleanUsername.toLowerCase()) {
+        return res.status(409).json({ message: 'Username is already taken' });
+      }
+      return res.status(409).json({ message: 'Phone number is already registered' });
+    }
+
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
       'INSERT INTO users (username, password_hash, full_name, phone) VALUES (?, ?, ?, ?)',
-      [username, hash, full_name, phone || null]
+      [cleanUsername, hash, cleanName, cleanPhone]
     );
-    return res.status(201).json({ id: result.insertId, username, full_name });
+    return res.status(201).json({
+      id: result.insertId,
+      username: cleanUsername,
+      full_name: cleanName,
+      phone: cleanPhone,
+    });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      if (String(err.message).includes('phone')) {
+        return res.status(409).json({ message: 'Phone number is already registered' });
+      }
+      return res.status(409).json({ message: 'Username is already taken' });
+    }
     return res.status(500).json({ message: err.message });
   }
 });

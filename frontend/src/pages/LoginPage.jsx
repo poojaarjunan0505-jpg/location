@@ -28,8 +28,20 @@ export default function LoginPage({ apiBaseUrl, onLogin }) {
     setLoading(true);
     try {
       if (isRegister) {
+        const cleanPhone = phone.trim();
+        const digitsOnly = cleanPhone.replace(/\D/g, '');
         if (!fullName.trim()) {
           setError('Please enter your full name.');
+          setLoading(false);
+          return;
+        }
+        if (!cleanPhone) {
+          setError('Please enter your phone number.');
+          setLoading(false);
+          return;
+        }
+        if (digitsOnly.length < 10 || digitsOnly.length > 15) {
+          setError('Please enter a valid phone number (10 to 15 digits).');
           setLoading(false);
           return;
         }
@@ -37,7 +49,7 @@ export default function LoginPage({ apiBaseUrl, onLogin }) {
           username: username.trim(),
           password,
           full_name: fullName.trim(),
-          phone: phone.trim() || undefined,
+          phone: cleanPhone,
         });
         setInfo('Account created! Sign in with your username and password.');
         setIsRegister(false);
@@ -101,10 +113,12 @@ export default function LoginPage({ apiBaseUrl, onLogin }) {
                 <input
                   type="tel"
                   className="input-field"
-                  placeholder="Phone (optional)"
+                  placeholder="Phone Number *"
+                  autoComplete="tel"
+                  required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  aria-label="Phone"
+                  aria-label="Phone Number"
                 />
               </div>
             </>

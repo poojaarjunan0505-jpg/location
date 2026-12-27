@@ -158,12 +158,24 @@ class _LoginScreenState extends State<LoginScreen> {
                             keyboardType: TextInputType.phone,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              hintText: 'Phone (optional)',
+                              hintText: 'Phone Number *',
                               prefixIcon: Icon(
                                 Icons.phone_rounded,
                                 color: Color(0xFF9A95A2),
                               ),
                             ),
+                            validator: (v) {
+                              if (!_isRegister) return null;
+                              final raw = (v ?? '').trim();
+                              if (raw.isEmpty) {
+                                return 'Enter phone number';
+                              }
+                              final digits = raw.replaceAll(RegExp(r'\D'), '');
+                              if (digits.length < 10 || digits.length > 15) {
+                                return 'Enter valid phone (10-15 digits)';
+                              }
+                              return null;
+                            },
                           ),
                           const SizedBox(height: 14),
                         ],
