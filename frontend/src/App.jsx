@@ -69,11 +69,15 @@ function clearStoredToken() {
 }
 
 export default function App() {
-  const [apiBaseUrl, setApiBaseUrl] = useState(
-    () => localStorage.getItem('gps_track_api_url') || API_CONFIG.baseUrl
+  const [apiBaseUrl, setApiBaseUrl] = useState(() =>
+    API_CONFIG.isViteDev
+      ? localStorage.getItem('gps_track_api_url') || API_CONFIG.baseUrl
+      : API_CONFIG.baseUrl
   );
-  const [socketUrl, setSocketUrl] = useState(
-    () => localStorage.getItem('gps_track_socket_url') || API_CONFIG.socketUrl
+  const [socketUrl, setSocketUrl] = useState(() =>
+    API_CONFIG.isViteDev
+      ? localStorage.getItem('gps_track_socket_url') || API_CONFIG.socketUrl
+      : API_CONFIG.socketUrl
   );
 
   const [session, setSession] = useState(null);

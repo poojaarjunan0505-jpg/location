@@ -1,9 +1,18 @@
+const isViteDev =
+  typeof window !== 'undefined' && window.location.port === '5173';
+const origin =
+  typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5000';
+
+const defaultBaseUrl = isViteDev ? 'http://localhost:5000/api' : `${origin}/api`;
+const defaultSocketUrl = isViteDev ? 'http://localhost:5000' : origin;
+
 export const API_CONFIG = {
   appName: 'GPS Track',
   appMonogram: 'GT',
   appVersion: '1.0.0',
-  baseUrl: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
-  socketUrl: import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000',
+  isViteDev,
+  baseUrl: import.meta.env.VITE_API_URL || defaultBaseUrl,
+  socketUrl: import.meta.env.VITE_SOCKET_URL || defaultSocketUrl,
 };
 
 export function openInGoogleMaps(lat, lng) {
