@@ -135,7 +135,7 @@ export default function SidebarDrawer({
         <div className="sidebar-footer">
           v {API_CONFIG.appVersion} &bull;{' '}
           <span style={{ color: socketConnected ? '#28a745' : '#ef6c42', fontWeight: 700 }}>
-            {socketConnected ? 'Live Connected' : 'Connecting...'}
+            {socketConnected ? 'Live Preview' : 'Connecting...'}
           </span>
         </div>
       </aside>

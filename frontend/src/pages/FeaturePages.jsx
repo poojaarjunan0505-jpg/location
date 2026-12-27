@@ -205,17 +205,35 @@ export function NewVehiclePage({ onAdd }) {
   );
 }
 
-export function ReportsPage({ apiBaseUrl, token, onNotify }) {
+export function ReportsPage({ apiBaseUrl, token, localVehicles, onNotify }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (localVehicles) {
+      setRows(
+        localVehicles.map((v) => ({
+          id: v.id,
+          plate_number: v.plateNumber,
+          vehicle_type: v.type,
+          model_name: v.modelName,
+          today_km: v.todayKm,
+          fuel_used_liters: v.fuelUsedLiters,
+          speed_kmh: v.speedKmh,
+          speed_limit_kmh: v.speedLimitKmh,
+          status: v.status,
+          status_since: new Date(v.statusSince).toISOString(),
+        }))
+      );
+      setLoading(false);
+      return;
+    }
     apiFetchReportSummary(apiBaseUrl, token)
       .then(setRows)
       .catch((err) => onNotify(err.message))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiBaseUrl, token]);
+  }, [apiBaseUrl, token, localVehicles]);
 
   const exportCsv = () => {
     const header = ['Plate', 'Type', 'Model', 'Today km', 'Fuel L', 'Speed km/h', 'Limit km/h', 'Status'];

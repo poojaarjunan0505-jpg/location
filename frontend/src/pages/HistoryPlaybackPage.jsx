@@ -4,7 +4,12 @@ import { ExternalLink, Layers, Pause, Play } from 'lucide-react';
 import { openInGoogleMaps } from '../config/apiConfig';
 import { apiFetchHistory } from '../services/fleetStore';
 
-export default function HistoryPlaybackPage({ vehicle, apiBaseUrl, token }) {
+export default function HistoryPlaybackPage({
+  vehicle,
+  apiBaseUrl,
+  token,
+  localPoints,
+}) {
   const mapEl = useRef(null);
   const mapRef = useRef(null);
   const tileRef = useRef(null);
@@ -21,6 +26,14 @@ export default function HistoryPlaybackPage({ vehicle, apiBaseUrl, token }) {
   const [satellite, setSatellite] = useState(true);
 
   useEffect(() => {
+    if (localPoints) {
+      setPoints(localPoints);
+      setIndex(Math.max(0, localPoints.length - 1));
+      setLoading(false);
+      setError('');
+      setPlaying(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError('');
@@ -40,7 +53,7 @@ export default function HistoryPlaybackPage({ vehicle, apiBaseUrl, token }) {
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, token, vehicle.id]);
+  }, [apiBaseUrl, token, vehicle.id, localPoints]);
 
   const point = points[index] || null;
   const maxSpeed = useMemo(

@@ -6,6 +6,13 @@ const origin =
 const defaultBaseUrl = isViteDev ? 'http://localhost:5000/api' : `${origin}/api`;
 const defaultSocketUrl = isViteDev ? 'http://localhost:5000' : origin;
 
+/**
+ * TEMPORARY CUSTOMER PREVIEW MODE (for GitHub Pages link):
+ * - true  -> All login (admin / admin123) and fleet data run in frontend only (no backend needed).
+ * - false -> Switch back to live Node.js + Express + MySQL + Socket.IO backend.
+ */
+export const TEMP_FRONTEND_ONLY = true;
+
 export const API_CONFIG = {
   appName: 'GPS Track',
   appMonogram: 'GT',
