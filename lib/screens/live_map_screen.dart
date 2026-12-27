@@ -6,13 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
+import '../services/external_map_launcher.dart';
 import '../services/mock_fleet_service.dart';
 import 'history_playback_screen.dart';
 
-enum MapLayerMode { satellite, hybrid, street }
+enum MapLayerMode { hybrid, satellite, street }
 
-/// Real-time interactive Satellite / Hybrid / Street map using flutter_map.
-/// Works immediately with no Google Cloud API key required.
+/// Free live Satellite / Hybrid / Street map (flutter_map + Esri World Imagery / OSM)
+/// paired with one-tap Google Maps, Navigate, and Street View buttons (no API key needed).
 class LiveMapScreen extends StatefulWidget {
   const LiveMapScreen({super.key, this.initialVehicleId});
 
@@ -83,7 +84,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
-        padding: const EdgeInsets.fromLTRB(52, 90, 52, 220),
+        padding: const EdgeInsets.fromLTRB(52, 90, 52, 260),
         maxZoom: 15,
       ),
     );
@@ -170,7 +171,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         flexibleSpace: Container(
           decoration: const BoxDecoration(gradient: AppColors.headerGradient),
         ),
-        title: const Text('Live Satellite Map'),
+        title: const Text('Live Map'),
         actions: [
           IconButton(
             tooltip: 'Fit all vehicles',
@@ -236,7 +237,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                     child: GestureDetector(
                       onTap: () {
                         setState(() => _selectedId = v.id);
-                        _centerOnVehicle(v, zoom: _mapController.camera.zoom.clamp(13.0, 18.0));
+                        _centerOnVehicle(
+                          v,
+                          zoom: _mapController.camera.zoom.clamp(13.0, 18.0),
+                        );
                       },
                       child: _VehicleMarker(
                         vehicle: v,
@@ -347,7 +351,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             ),
           ),
 
-          // Selected vehicle live card (bottom)
+          // Selected vehicle live card with one-tap Google Maps launchers
           if (selected != null)
             Positioned(
               left: 12,
@@ -435,6 +439,51 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
+                      // Row 1: Free Google Maps app launchers (no API key needed)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _QuickLaunchButton(
+                              icon: Icons.map_rounded,
+                              label: 'Google Maps',
+                              color: const Color(0xFF1A73E8),
+                              onTap: () => ExternalMapLauncher.openInGoogleMaps(
+                                context,
+                                selected.latitude,
+                                selected.longitude,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: _QuickLaunchButton(
+                              icon: Icons.navigation_rounded,
+                              label: 'Navigate',
+                              color: const Color(0xFF28A745),
+                              onTap: () => ExternalMapLauncher.openDirections(
+                                context,
+                                selected.latitude,
+                                selected.longitude,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: _QuickLaunchButton(
+                              icon: Icons.streetview_rounded,
+                              label: 'Street View',
+                              color: const Color(0xFFEF6C00),
+                              onTap: () => ExternalMapLauncher.openStreetView(
+                                context,
+                                selected.latitude,
+                                selected.longitude,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      // Row 2: History & Engine Lock
                       Row(
                         children: [
                           Expanded(
@@ -482,6 +531,55 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _QuickLaunchButton extends StatelessWidget {
+  const _QuickLaunchButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: color.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

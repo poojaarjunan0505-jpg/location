@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
+import '../services/external_map_launcher.dart';
 import '../services/mock_fleet_service.dart';
 
 class HistoryPlaybackScreen extends StatefulWidget {
@@ -109,6 +110,16 @@ class _HistoryPlaybackScreenState extends State<HistoryPlaybackScreen> {
         ),
         title: Text('History · ${widget.vehicle.plateNumber}'),
         actions: [
+          if (point != null)
+            IconButton(
+              tooltip: 'Open point in Google Maps',
+              onPressed: () => ExternalMapLauncher.openInGoogleMaps(
+                context,
+                point.latitude,
+                point.longitude,
+              ),
+              icon: const Icon(Icons.open_in_new_rounded),
+            ),
           IconButton(
             tooltip: _satellite ? 'Switch to Street' : 'Switch to Satellite',
             onPressed: () => setState(() => _satellite = !_satellite),
@@ -119,105 +130,103 @@ class _HistoryPlaybackScreenState extends State<HistoryPlaybackScreen> {
       body: Column(
         children: [
           Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: initialCenter,
-                      initialZoom: 13.0,
-                      minZoom: 4,
-                      maxZoom: 19,
-                    ),
-                    children: [
-                      if (_satellite) ...[
-                        TileLayer(
-                          urlTemplate:
-                              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-                          userAgentPackageName: 'com.example.location',
-                          maxNativeZoom: 18,
-                        ),
-                        TileLayer(
-                          urlTemplate:
-                              'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
-                          userAgentPackageName: 'com.example.location',
-                          maxNativeZoom: 18,
-                        ),
-                      ] else
-                        TileLayer(
-                          urlTemplate:
-                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                          userAgentPackageName: 'com.example.location',
-                          maxNativeZoom: 19,
-                        ),
-                      if (latLngs.length > 1)
-                        PolylineLayer(
-                          polylines: [
-                            Polyline(
-                              points: latLngs,
-                              color: Colors.white.withValues(alpha: 0.65),
-                              strokeWidth: 4,
-                            ),
-                            if (traveled.length > 1)
-                              Polyline(
-                                points: traveled,
-                                color: const Color(0xFF00E5FF),
-                                strokeWidth: 5,
-                              ),
-                          ],
-                        ),
-                      if (latLngs.isNotEmpty)
-                        MarkerLayer(
-                          markers: [
-                            Marker(
-                              point: latLngs.first,
-                              width: 24,
-                              height: 24,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF28A745),
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 2.5,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Marker(
-                              point: latLngs[_currentIndex.clamp(0, latLngs.length - 1)],
-                              width: 40,
-                              height: 40,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.statusOverspeed,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 3,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Colors.black38,
-                                      blurRadius: 6,
-                                    ),
-                                  ],
-                                ),
-                                child: Icon(
-                                  widget.vehicle.type.icon,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: FlutterMap(
+                  mapController: _mapController,
+                  options: MapOptions(
+                    initialCenter: initialCenter,
+                    initialZoom: 13.0,
+                    minZoom: 4,
+                    maxZoom: 19,
                   ),
+                  children: [
+                    if (_satellite) ...[
+                      TileLayer(
+                        urlTemplate:
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                        userAgentPackageName: 'com.example.location',
+                        maxNativeZoom: 18,
+                      ),
+                      TileLayer(
+                        urlTemplate:
+                            'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+                        userAgentPackageName: 'com.example.location',
+                        maxNativeZoom: 18,
+                      ),
+                    ] else
+                      TileLayer(
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.example.location',
+                        maxNativeZoom: 19,
+                      ),
+                    if (latLngs.length > 1)
+                      PolylineLayer(
+                        polylines: [
+                          Polyline(
+                            points: latLngs,
+                            color: Colors.white.withValues(alpha: 0.65),
+                            strokeWidth: 4,
+                          ),
+                          if (traveled.length > 1)
+                            Polyline(
+                              points: traveled,
+                              color: const Color(0xFF00E5FF),
+                              strokeWidth: 5,
+                            ),
+                        ],
+                      ),
+                    if (latLngs.isNotEmpty)
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: latLngs.first,
+                            width: 24,
+                            height: 24,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF28A745),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 2.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Marker(
+                            point: latLngs[
+                                _currentIndex.clamp(0, latLngs.length - 1)],
+                            width: 40,
+                            height: 40,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.statusOverspeed,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 3,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black38,
+                                    blurRadius: 6,
+                                  ),
+                                ],
+                              ),
+                              child: Icon(
+                                widget.vehicle.type.icon,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
             ),

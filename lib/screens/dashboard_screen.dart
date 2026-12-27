@@ -6,6 +6,7 @@ import '../core/config/api_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/vehicle.dart';
 import '../services/api_service.dart';
+import '../services/external_map_launcher.dart';
 import '../services/mock_fleet_service.dart';
 import '../services/socket_service.dart';
 import '../widgets/app_drawer.dart';
@@ -219,12 +220,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
         break;
       case 'street_view':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Add Google Maps API key to open Street View at ${vehicle.latitude.toStringAsFixed(4)}, ${vehicle.longitude.toStringAsFixed(4)}',
-            ),
-          ),
+        ExternalMapLauncher.openStreetView(
+          context,
+          vehicle.latitude,
+          vehicle.longitude,
         );
         break;
       case 'lock':
